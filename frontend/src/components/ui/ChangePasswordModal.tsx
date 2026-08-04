@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { X, KeyRound, Eye, EyeOff, Loader2 } from 'lucide-react'
 import ModalOverlay from './ModalOverlay'
 import { changePassword } from '../../api/auth'
+import { useAuthStore } from '../../store/auth'
 import { useToastStore } from '../../store/toast'
 import { repeatKey } from '../../utils/input'
 
@@ -44,6 +45,8 @@ function PasswordField({ label, inputRef, id }: { label: string; inputRef: React
 interface Props { onClose: () => void }
 
 export default function ChangePasswordModal({ onClose }: Props) {
+  const { isAdmin } = useAuthStore()
+  const adminUser = isAdmin()
   const showToast = useToastStore(s => s.show)
   const [formError, setFormError] = useState<string | null>(null)
   const currentRef = useRef<HTMLInputElement>(null)
@@ -52,7 +55,7 @@ export default function ChangePasswordModal({ onClose }: Props) {
 
   const mut = useMutation({
     mutationFn: () => changePassword(
-      currentRef.current?.value ?? '',
+      adminUser ? '' : (currentRef.current?.value ?? ''),
       newRef.current?.value ?? '',
     ),
     onSuccess: () => {
@@ -115,7 +118,10 @@ export default function ChangePasswordModal({ onClose }: Props) {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-3">
-            <PasswordField label="Current password" inputRef={currentRef} id="cp-current" />
+            {/* Current password — only required for non-admin users */}
+            {!adminUser && (
+              <PasswordField label="Current password" inputRef={currentRef} id="cp-current" />
+            )}
             <PasswordField label="New password" inputRef={newRef} id="cp-new" />
             <PasswordField label="Confirm new password" inputRef={confirmRef} id="cp-confirm" />
 
@@ -134,7 +140,9 @@ export default function ChangePasswordModal({ onClose }: Props) {
                 className="flex-1 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-60 transition-[background,box-shadow]"
                 style={{ background: 'var(--accent)', boxShadow: '0 4px 12px rgba(20,97,210,0.3)' }}
               >
-                {mut.isPending ? <span className="flex items-center justify-center gap-1.5"><Loader2 size={12} className="animate-spin" />Saving…</span> : 'Update password'}
+                {mut.isPending
+                  ? <span className="flex items-center justify-center gap-1.5"><Loader2 size={12} className="animate-spin" />Saving…</span>
+                  : 'Update password'}
               </button>
             </div>
           </form>

@@ -49,7 +49,10 @@ public class AuthController {
         @Valid @RequestBody ChangePasswordRequest req,
         @AuthenticationPrincipal UserDetails principal
     ) {
-        userService.changePassword(principal.getUsername(), req.getCurrentPassword(), req.getNewPassword());
+        boolean isAdmin = principal.getAuthorities().stream()
+            .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        // Admins can change their own password without providing the current one
+        userService.changePassword(principal.getUsername(), req.getCurrentPassword(), req.getNewPassword(), !isAdmin);
         return ApiResponse.ok(null);
     }
 }

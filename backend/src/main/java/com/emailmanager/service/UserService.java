@@ -142,10 +142,15 @@ public class UserService {
     }
 
     @Transactional
-    public void changePassword(String username, String currentPassword, String newPassword) {
+    public void changePassword(String username, String currentPassword, String newPassword, boolean requireCurrentPassword) {
         User user = findUserByUsername(username);
-        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
-            throw new AppException("Current password is incorrect", HttpStatus.BAD_REQUEST, "WRONG_PASSWORD");
+        if (requireCurrentPassword) {
+            if (currentPassword == null || currentPassword.isBlank()) {
+                throw new AppException("Current password is required", HttpStatus.BAD_REQUEST, "MISSING_CURRENT_PASSWORD");
+            }
+            if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+                throw new AppException("Current password is incorrect", HttpStatus.BAD_REQUEST, "WRONG_PASSWORD");
+            }
         }
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         userRepo.save(user);

@@ -5,7 +5,7 @@ import jakarta.validation.constraints.Size;
 
 public class ChangePasswordRequest {
 
-    @NotBlank
+    // Optional for admins; required for regular users (enforced in service)
     private String currentPassword;
 
     @NotBlank
