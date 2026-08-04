@@ -35,18 +35,6 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 BACKEND="$ROOT/backend"
 FRONTEND="$ROOT/frontend"
 
-# Load .env if present
-if [ -f "$ROOT/.env" ]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "$ROOT/.env"
-  set +a
-  log "Loaded .env"
-else
-  err ".env not found — copy .env.example to .env and fill in values"
-  exit 1
-fi
-
 # Colours
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -54,16 +42,28 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-log() { echo -e "${GREEN}[email-manager]${NC} $1"; }
-err() { echo -e "${RED}[error]${NC} $1"; }
+info() { echo -e "${GREEN}[email-manager]${NC} $1"; }
+err()  { echo -e "${RED}[error]${NC} $1"; }
+
+# Load .env if present
+if [ -f "$ROOT/.env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$ROOT/.env"
+  set +a
+  info "Loaded .env"
+else
+  err ".env not found — copy .env.example to .env and fill in values"
+  exit 1
+fi
 
 cleanup() {
   echo ""
-  log "Shutting down..."
+  info "Shutting down..."
   kill "$BACKEND_PID" "$FRONTEND_PID" 2>/dev/null
   wait "$BACKEND_PID" "$FRONTEND_PID" 2>/dev/null
   rm -f "$ROOT/backend.log" "$ROOT/frontend.log"
-  log "Done."
+  info "Done."
   exit 0
 }
 trap cleanup INT TERM
@@ -73,7 +73,7 @@ kill_port() {
   local pid
   pid=$(lsof -ti:$port 2>/dev/null)
   if [ -n "$pid" ]; then
-    log "Port $port in use by PID $pid — killing..."
+    info "Port $port in use by PID $pid — killing..."
     kill -9 $pid 2>/dev/null
     sleep 0.5
   fi
@@ -83,19 +83,19 @@ kill_port 8080
 kill_port 5173
 
 # --- Backend ---
-log "${YELLOW}Starting backend${NC} (Spring Boot — Maven)..."
+info "${YELLOW}Starting backend${NC} (Spring Boot — Maven)..."
 cd "$BACKEND" && mvn spring-boot:run > "$ROOT/backend.log" 2>&1 &
 BACKEND_PID=$!
-log "Backend PID: $BACKEND_PID  |  logs → backend.log"
+info "Backend PID: $BACKEND_PID  |  logs → backend.log"
 
 # --- Frontend ---
-log "${BLUE}Starting frontend${NC} (Vite — Yarn)..."
+info "${BLUE}Starting frontend${NC} (Vite — Yarn)..."
 cd "$FRONTEND" && yarn dev > "$ROOT/frontend.log" 2>&1 &
 FRONTEND_PID=$!
-log "Frontend PID: $FRONTEND_PID  |  logs → frontend.log"
+info "Frontend PID: $FRONTEND_PID  |  logs → frontend.log"
 
 echo ""
-log "Both services running. Press Ctrl+C to stop."
+info "Both services running. Press Ctrl+C to stop."
 echo ""
 
 # Tail both logs interleaved
