@@ -163,7 +163,7 @@ export default function AccessTab() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr style={{ background: 'var(--navy-700)', borderBottom: '1px solid var(--table-border)' }}>
-                      {['Mailbox', 'Email', 'Status', ''].map(h => (
+                      {['Mailbox', 'Email', 'Permissions', 'Status', ''].map(h => (
                         <th key={h} className="px-4 py-3 text-left text-slate-500 font-semibold uppercase tracking-wider text-[10px]">{h}</th>
                       ))}
                     </tr>
@@ -177,6 +177,23 @@ export default function AccessTab() {
                       >
                         <td className="px-4 py-3 text-slate-200 font-medium">{mb.configName}</td>
                         <td className="px-4 py-3 text-slate-400">{mb.mailboxEmail}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'rgba(20,97,210,0.12)', color: 'var(--accent)', border: '1px solid rgba(20,97,210,0.2)' }}>
+                              Can read
+                            </span>
+                            {mb.canMarkUnread && (
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'rgba(20,97,210,0.12)', color: 'var(--accent)', border: '1px solid rgba(20,97,210,0.2)' }}>
+                                Can mark unread
+                              </span>
+                            )}
+                            {mb.canDelete && (
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'rgba(20,97,210,0.12)', color: 'var(--accent)', border: '1px solid rgba(20,97,210,0.2)' }}>
+                                Can delete
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td className="px-4 py-3">
                           <span className="px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: 'rgba(34,197,94,0.12)', color: 'var(--badge-green)', border: '1px solid rgba(34,197,94,0.2)' }}>Active</span>
                         </td>
@@ -194,7 +211,7 @@ export default function AccessTab() {
                       </tr>
                     ))}
                     {userMailboxes.length === 0 && (
-                      <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-600 text-xs">No access granted to this user</td></tr>
+                      <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-600 text-xs">No access granted to this user</td></tr>
                     )}
                   </tbody>
                 </table>
