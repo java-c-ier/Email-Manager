@@ -142,8 +142,8 @@ public class MailboxEmailController {
         User user = userService.findUserByUsername(principal.getUsername());
         if (!isAdmin(principal)) {
             MailboxUserAccess access = userService.getAccessOrThrow(user.getId(), mailboxConfigId);
-            if (!access.isCanRead()) {
-                throw new ForbiddenException("Read permission not granted for this mailbox");
+            if (!access.isCanDelete()) {
+                throw new ForbiddenException("Delete permission not granted for this mailbox");
             }
         }
         try {

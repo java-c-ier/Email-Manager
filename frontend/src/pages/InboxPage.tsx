@@ -69,7 +69,7 @@ export default function InboxPage() {
   const access = {
     canRead: true,
     canMarkUnread: selectedMailbox?.canMarkUnread ?? true,
-    canDelete: true,
+    canDelete: selectedMailbox?.canDelete ?? true,
   }
 
   return (

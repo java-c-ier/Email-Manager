@@ -25,6 +25,9 @@ public class MailboxUserAccess extends BaseEntity {
     @Column(name = "can_mark_unread", nullable = false)
     private boolean canMarkUnread = false;
 
+    @Column(name = "can_delete", nullable = false)
+    private boolean canDelete = false;
+
     public User getUser() { return user; }
     public void setUser(User user) { this.user = user; }
     public MailboxConfig getMailboxConfig() { return mailboxConfig; }
@@ -33,4 +36,6 @@ public class MailboxUserAccess extends BaseEntity {
     public void setCanRead(boolean canRead) { this.canRead = canRead; }
     public boolean isCanMarkUnread() { return canMarkUnread; }
     public void setCanMarkUnread(boolean canMarkUnread) { this.canMarkUnread = canMarkUnread; }
+    public boolean isCanDelete() { return canDelete; }
+    public void setCanDelete(boolean canDelete) { this.canDelete = canDelete; }
 }

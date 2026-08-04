@@ -1,12 +1,14 @@
 import { useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Mail, Lock, Eye, EyeOff } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { login } from '../api/auth'
 import { useAuthStore } from '../store/auth'
 import { repeatKey } from '../utils/input'
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const qc = useQueryClient()
   const setAuth = useAuthStore((s) => s.setAuth)
 
   const usernameRef = useRef<HTMLInputElement>(null)
@@ -21,6 +23,7 @@ export default function LoginPage() {
     setLoading(true)
     try {
       const res = await login(usernameRef.current?.value ?? '', passwordRef.current?.value ?? '')
+      qc.clear()
       setAuth(res.token, res.username, res.fullName, res.role)
       navigate('/inbox')
     } catch (err: unknown) {

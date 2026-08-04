@@ -12,6 +12,7 @@ interface Props {
  * - Backdrop fades in/out
  * - Dialog slides up + scales in; slides down + scales out
  * - Click-outside closes with animation
+ * - Blocks browser/OS back-forward swipe while open (history lock)
  *
  * Usage:
  *   <ModalOverlay onClose={() => setModal(null)}>
@@ -25,6 +26,16 @@ export default function ModalOverlay({ onClose, maxWidth = 'max-w-md', children 
   useEffect(() => {
     const id = requestAnimationFrame(() => setShow(true))
     return () => cancelAnimationFrame(id)
+  }, [])
+
+  // Block browser/OS back-forward swipe gestures while modal is open.
+  // overscroll-behavior-x: none tells the browser not to interpret horizontal
+  // overscroll as back/forward navigation — no history stacking, no animation bleed.
+  useEffect(() => {
+    const root = document.documentElement
+    const prev = root.style.overscrollBehaviorX
+    root.style.overscrollBehaviorX = 'none'
+    return () => { root.style.overscrollBehaviorX = prev }
   }, [])
 
   const close = () => {

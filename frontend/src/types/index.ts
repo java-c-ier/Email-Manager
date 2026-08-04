@@ -42,6 +42,7 @@ export interface MailboxConfig {
   updatedDate: string
   // present only for non-admin users; undefined = full access (admin)
   canMarkUnread?: boolean
+  canDelete?: boolean
 }
 
 export interface MailboxAccess {

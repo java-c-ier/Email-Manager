@@ -20,6 +20,7 @@ public class MailboxConfigDto {
     private LocalDateTime updatedDate;
     // populated only for non-admin /accessible endpoint; null = full access (admin)
     private Boolean canMarkUnread;
+    private Boolean canDelete;
 
     public static class Request {
         @NotBlank private String provider;
@@ -69,4 +70,6 @@ public class MailboxConfigDto {
     public void setUpdatedDate(LocalDateTime updatedDate) { this.updatedDate = updatedDate; }
     public Boolean getCanMarkUnread() { return canMarkUnread; }
     public void setCanMarkUnread(Boolean canMarkUnread) { this.canMarkUnread = canMarkUnread; }
+    public Boolean getCanDelete() { return canDelete; }
+    public void setCanDelete(Boolean canDelete) { this.canDelete = canDelete; }
 }

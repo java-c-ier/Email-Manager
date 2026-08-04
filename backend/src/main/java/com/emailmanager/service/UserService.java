@@ -93,6 +93,7 @@ public class UserService {
         access.setMailboxConfig(config);
         access.setCanRead(req.isCanRead());
         access.setCanMarkUnread(req.isCanMarkUnread());
+        access.setCanDelete(req.isCanDelete());
         access.setStatus("ACTIVE");
         accessRepo.save(access);
     }
@@ -124,6 +125,7 @@ public class UserService {
                 dto.setSortOrder(c.getSortOrder());
                 // include per-mailbox permissions so frontend can adapt behaviour
                 dto.setCanMarkUnread(a.isCanMarkUnread());
+                dto.setCanDelete(a.isCanDelete());
                 return dto;
             })
             .collect(Collectors.toList());

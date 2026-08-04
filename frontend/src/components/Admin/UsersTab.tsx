@@ -199,21 +199,18 @@ function ResetPasswordModal({ user, onClose }: { user: User; onClose: () => void
     <ModalOverlay onClose={onClose} maxWidth="max-w-sm">
       {(close) => (
         <div className="rounded-2xl p-6 shadow-2xl" style={{ background: 'var(--navy-800)', border: '1px solid rgba(20,97,210,0.18)', boxShadow: '0 32px 80px rgba(0,0,0,0.6)' }}>
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center justify-between mb-5">
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
                 style={{ background: 'rgba(20,97,210,0.12)', border: '1px solid rgba(20,97,210,0.2)' }}>
                 <KeyRound size={14} style={{ color: 'var(--accent)' }} />
               </div>
-              <h3 className="text-sm font-semibold text-white">Reset Password</h3>
+              <h3 className="text-sm font-semibold text-white">Reset Password — <span className="text-slate-400 font-normal">{user.username}</span></h3>
             </div>
             <button onClick={close} className="p-1 rounded-lg text-slate-500 hover:text-slate-200 transition-colors"
               onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface-hover)')}
               onMouseLeave={e => (e.currentTarget.style.background = '')}><X size={15} /></button>
           </div>
-          <p className="text-[11px] text-slate-500 mb-5 pl-9">
-            Setting new password for <span className="text-slate-300 font-medium">{user.username}</span>
-          </p>
           {formError && (
             <div className="mb-4 p-3 rounded-lg text-red-400 text-xs" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)' }}>{formError}</div>
           )}

@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Mail, Settings, LogOut, Sun, Moon, ChevronDown, Shield, KeyRound } from 'lucide-react'
 import { flushSync } from 'react-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '../../store/auth'
 import { useThemeStore } from '../../store/theme'
 import ChangePasswordModal from '../ui/ChangePasswordModal'
@@ -12,6 +13,7 @@ interface TopbarProps {
 
 export default function Topbar({ onAdminClick }: TopbarProps) {
   const navigate = useNavigate()
+  const qc = useQueryClient()
   const { fullName, isAdmin, logout } = useAuthStore()
   const { theme, toggle } = useThemeStore()
   const isDark = theme === 'dark'
@@ -21,6 +23,7 @@ export default function Topbar({ onAdminClick }: TopbarProps) {
 
   const handleLogout = () => {
     logout()
+    qc.clear()
     navigate('/login')
   }
 
