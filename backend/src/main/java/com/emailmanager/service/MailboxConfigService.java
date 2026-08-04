@@ -1,6 +1,7 @@
 package com.emailmanager.service;
 
 import com.emailmanager.dto.MailboxConfigDto;
+import com.emailmanager.dto.ReorderRequest;
 import com.emailmanager.entity.MailboxConfig;
 import com.emailmanager.entity.MailboxProvider;
 import com.emailmanager.exception.AppException;
@@ -30,12 +31,24 @@ public class MailboxConfigService {
 
     @Transactional(readOnly = true)
     public List<MailboxConfigDto> listActive() {
-        return repo.findAllByStatus("ACTIVE").stream().map(this::toDto).collect(Collectors.toList());
+        return repo.findAllByStatusOrderBySortOrderAscCreatedDateAsc("ACTIVE")
+                   .stream().map(this::toDto).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<MailboxConfigDto> listAll() {
-        return repo.findAll().stream().map(this::toDto).collect(Collectors.toList());
+        return repo.findAllByOrderBySortOrderAscCreatedDateAsc()
+                   .stream().map(this::toDto).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public void reorder(ReorderRequest req) {
+        if (req.getItems() == null || req.getItems().isEmpty()) return;
+        java.util.Map<String, Integer> orderMap = new java.util.HashMap<>();
+        req.getItems().forEach(item -> orderMap.put(item.getId(), item.getSortOrder()));
+        java.util.List<MailboxConfig> toSave = repo.findAllById(orderMap.keySet());
+        toSave.forEach(config -> config.setSortOrder(orderMap.get(config.getId())));
+        repo.saveAll(toSave);
     }
 
     @Transactional(readOnly = true)
@@ -143,6 +156,7 @@ public class MailboxConfigService {
         dto.setTokenUrl(c.getTokenUrl());
         dto.setGraphBaseUrl(c.getGraphBaseUrl());
         dto.setStatus(c.getStatus());
+        dto.setSortOrder(c.getSortOrder());
         dto.setCreatedDate(c.getCreatedDate());
         dto.setUpdatedDate(c.getUpdatedDate());
         return dto;

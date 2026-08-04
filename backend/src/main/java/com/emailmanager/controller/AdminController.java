@@ -58,6 +58,12 @@ public class AdminController {
         return ApiResponse.ok(null);
     }
 
+    @PutMapping("/mailboxes/reorder")
+    public ApiResponse<Void> reorderMailboxes(@RequestBody ReorderRequest req) {
+        mailboxConfigService.reorder(req);
+        return ApiResponse.ok(null);
+    }
+
     // ---- Users ----
 
     @GetMapping("/users")

@@ -34,6 +34,9 @@ public class MailboxConfig extends BaseEntity {
     @Column(name = "graph_base_url", length = 200)
     private String graphBaseUrl;
 
+    @Column(name = "sort_order", nullable = false)
+    private int sortOrder = 0;
+
 public MailboxProvider getProvider() { return provider; }
     public void setProvider(MailboxProvider provider) { this.provider = provider; }
     public String getConfigName() { return configName; }
@@ -50,4 +53,6 @@ public MailboxProvider getProvider() { return provider; }
     public void setTokenUrl(String tokenUrl) { this.tokenUrl = tokenUrl; }
     public String getGraphBaseUrl() { return graphBaseUrl; }
     public void setGraphBaseUrl(String graphBaseUrl) { this.graphBaseUrl = graphBaseUrl; }
+    public int getSortOrder() { return sortOrder; }
+    public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }
 }

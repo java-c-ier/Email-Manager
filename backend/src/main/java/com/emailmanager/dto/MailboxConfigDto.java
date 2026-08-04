@@ -15,6 +15,7 @@ public class MailboxConfigDto {
     private String graphBaseUrl;
     private String clientSecret;
     private String status;
+    private int sortOrder;
     private LocalDateTime createdDate;
     private LocalDateTime updatedDate;
 
@@ -58,6 +59,8 @@ public class MailboxConfigDto {
     public void setClientSecret(String clientSecret) { this.clientSecret = clientSecret; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public int getSortOrder() { return sortOrder; }
+    public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }
     public LocalDateTime getCreatedDate() { return createdDate; }
     public void setCreatedDate(LocalDateTime createdDate) { this.createdDate = createdDate; }
     public LocalDateTime getUpdatedDate() { return updatedDate; }
