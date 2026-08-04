@@ -20,29 +20,25 @@ export default function InboxPage() {
   const listRefetchRef = useRef<(() => void) | null>(null)
   const listRefetchFnRef = useRef<(() => Promise<unknown>) | null>(null)
 
-  const { data: mailboxes = [] } = useQuery({
+  const { data: mailboxes = [], isFetching: mailboxesFetching } = useQuery({
     queryKey: ['accessible-mailboxes'],
     queryFn: getAccessibleMailboxes,
   })
 
   const firstOfProvider = useCallback((provider: MailboxProvider) => {
-    try {
-      const stored: string[] = JSON.parse(localStorage.getItem('mailbox-tab-order') || '[]')
-      const filtered = mailboxes.filter(mb => (mb.provider ?? 'AZURE') === provider)
-      const ordered = stored.map(id => filtered.find(m => m.id === id)).filter(Boolean) as typeof filtered
-      return (ordered.length ? ordered : filtered)[0] ?? null
-    } catch {
-      return mailboxes.filter(mb => (mb.provider ?? 'AZURE') === provider)[0] ?? null
-    }
+    return mailboxes.filter(mb => (mb.provider ?? 'AZURE') === provider)[0] ?? null
   }, [mailboxes])
 
-  // Auto-select first mailbox on initial load
+  // Auto-select first mailbox — wait for fresh server data (not stale cache)
+  // initialized ref resets on each page mount so returning to inbox always picks the current first
+  const initialized = useRef(false)
   useEffect(() => {
-    if (mailboxes.length > 0 && !selectedMailboxId) {
+    if (mailboxes.length > 0 && !mailboxesFetching && !initialized.current) {
+      initialized.current = true
       const first = firstOfProvider(providerFilter)
       if (first) setSelectedMailboxId(first.id)
     }
-  }, [mailboxes, selectedMailboxId, providerFilter, firstOfProvider])
+  }, [mailboxes, mailboxesFetching])
 
   const handleProviderFilterChange = (f: MailboxProvider) => {
     setProviderFilter(f)
@@ -80,15 +76,6 @@ export default function InboxPage() {
         onSelect={handleMailboxSelect}
         providerFilter={providerFilter}
         onProviderFilterChange={handleProviderFilterChange}
-        onOrderChange={(orderedIds) => {
-          const first = orderedIds
-            .map(id => mailboxes.find(m => m.id === id))
-            .find((m): m is typeof mailboxes[0] => !!m && (m.provider ?? 'AZURE') === providerFilter)
-          if (first && first.id !== selectedMailboxId) {
-            setSelectedMailboxId(first.id)
-            setSelectedEmail(null)
-          }
-        }}
       />
 
       {/* Main content: reader left, list right */}

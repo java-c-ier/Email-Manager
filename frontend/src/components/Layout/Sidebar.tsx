@@ -1,4 +1,3 @@
-import { useState, useRef, useEffect } from 'react'
 import { Inbox } from 'lucide-react'
 import { clsx } from 'clsx'
 import type { MailboxConfig, MailboxProvider } from '../../types'
@@ -9,7 +8,6 @@ interface SidebarProps {
   onSelect: (id: string) => void
   providerFilter: MailboxProvider
   onProviderFilterChange: (f: MailboxProvider) => void
-  onOrderChange?: (orderedIds: string[]) => void
 }
 
 const FILTERS: { value: MailboxProvider; label: string }[] = [
@@ -17,62 +15,8 @@ const FILTERS: { value: MailboxProvider; label: string }[] = [
   { value: 'GMAIL', label: 'Gmail' },
 ]
 
-const STORAGE_KEY = 'mailbox-tab-order'
-
-function loadOrder(): string[] {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') }
-  catch { return [] }
-}
-
-function mergeOrder(stored: string[], mailboxes: MailboxConfig[]): string[] {
-  const ids = new Set(mailboxes.map(m => m.id))
-  const valid = stored.filter(id => ids.has(id))
-  const added = mailboxes.filter(m => !valid.includes(m.id)).map(m => m.id)
-  return [...valid, ...added]
-}
-
-export default function Sidebar({ mailboxes, selectedId, onSelect, providerFilter, onProviderFilterChange, onOrderChange }: SidebarProps) {
-  const [orderedIds, setOrderedIds] = useState<string[]>(() => mergeOrder(loadOrder(), mailboxes))
-  const [dragOverId, setDragOverId] = useState<string | null>(null)
-  const dragId = useRef<string | null>(null)
-
-  useEffect(() => {
-    setOrderedIds(prev => mergeOrder(prev, mailboxes))
-  }, [mailboxes])
-
-  const visible = orderedIds
-    .map(id => mailboxes.find(m => m.id === id))
-    .filter((m): m is MailboxConfig => !!m && (m.provider ?? 'AZURE') === providerFilter)
-
-  const handleDragStart = (e: React.DragEvent, id: string) => {
-    dragId.current = id
-    e.dataTransfer.effectAllowed = 'move'
-  }
-
-  const handleDragOver = (e: React.DragEvent, id: string) => {
-    e.preventDefault()
-    e.dataTransfer.dropEffect = 'move'
-    if (dragId.current !== id) setDragOverId(id)
-  }
-
-  const handleDrop = (e: React.DragEvent, targetId: string) => {
-    e.preventDefault()
-    const sourceId = dragId.current
-    if (!sourceId || sourceId === targetId) { cleanup(); return }
-    setOrderedIds(prev => {
-      const next = [...prev]
-      const from = next.indexOf(sourceId)
-      const to = next.indexOf(targetId)
-      next.splice(from, 1)
-      next.splice(to, 0, sourceId)
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-      onOrderChange?.(next)
-      return next
-    })
-    cleanup()
-  }
-
-  const cleanup = () => { dragId.current = null; setDragOverId(null) }
+export default function Sidebar({ mailboxes, selectedId, onSelect, providerFilter, onProviderFilterChange }: SidebarProps) {
+  const visible = mailboxes.filter(m => (m.provider ?? 'AZURE') === providerFilter)
 
   return (
     <div
@@ -110,27 +54,20 @@ export default function Sidebar({ mailboxes, selectedId, onSelect, providerFilte
       {/* Divider */}
       <div className="w-px h-4 flex-shrink-0 mr-3" style={{ background: 'var(--border-subtle)' }} />
 
-      {/* Mailbox tabs */}
+      {/* Mailbox tabs — order from server (admin-set sortOrder) */}
       {visible.length === 0 && (
         <p className="text-xs text-slate-500 px-2">No mailboxes</p>
       )}
       {visible.map(mb => (
         <button
           key={mb.id}
-          draggable
-          onDragStart={e => handleDragStart(e, mb.id)}
-          onDragOver={e => handleDragOver(e, mb.id)}
-          onDrop={e => handleDrop(e, mb.id)}
-          onDragEnd={cleanup}
           onClick={() => onSelect(mb.id)}
           className={clsx(
             'flex items-center gap-1.5 px-3 h-full text-xs font-medium whitespace-nowrap border-b-2 transition-all select-none',
             selectedId === mb.id
               ? 'border-[#1461d2] text-slate-100'
               : 'border-transparent text-slate-500 hover:text-slate-300',
-            dragOverId === mb.id && 'opacity-50',
           )}
-          style={{ cursor: 'grab' }}
         >
           <Inbox size={13} className="flex-shrink-0" />
           {mb.configName}
