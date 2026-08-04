@@ -37,6 +37,7 @@ export interface MailboxConfig {
   tokenUrl: string
   graphBaseUrl: string
   status: string
+  sortOrder: number
   createdDate: string
   updatedDate: string
 }

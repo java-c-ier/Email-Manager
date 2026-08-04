@@ -87,3 +87,7 @@ export const adminGetMailboxErrors = async (mailboxId: string, page = 0, size = 
 export const adminResolveError = async (errorId: string): Promise<void> => {
   await api.patch(`/admin/errors/${errorId}/resolve`)
 }
+
+export const adminReorderMailboxes = async (items: { id: string; sortOrder: number }[]): Promise<void> => {
+  await api.put('/admin/mailboxes/reorder', { items })
+}
