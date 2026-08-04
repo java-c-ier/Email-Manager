@@ -4,6 +4,7 @@ import { adminListUsers, adminCreateUser, adminUpdateUser, adminDeleteUser } fro
 import type { User, UpdateUserRequest } from '../../types'
 import { Plus, Pencil, Trash2, Loader2, X } from 'lucide-react'
 import CustomSelect from '../ui/CustomSelect'
+import ModalOverlay from '../ui/ModalOverlay'
 import { useAuthStore } from '../../store/auth'
 import { useToastStore } from '../../store/toast'
 import { repeatKey } from '../../utils/input'
@@ -18,32 +19,34 @@ function ModalShell({ title, onSubmit, isPending, submitLabel, children, formErr
   submitLabel: string; children: React.ReactNode; formError: string | null; onClose: () => void
 }) {
   return (
-    <div className="fixed inset-0 flex items-center justify-center z-50 p-4" style={{ background: 'rgba(0,0,0,0.75)' }}>
-      <div className="w-full max-w-sm rounded-2xl p-6 shadow-2xl" style={{ background: 'var(--navy-800)', border: '1px solid rgba(20,97,210,0.18)', boxShadow: '0 32px 80px rgba(0,0,0,0.6)' }}>
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="text-sm font-semibold text-white">{title}</h3>
-          <button onClick={onClose} className="p-1 rounded-lg text-slate-500 hover:text-slate-200 transition-colors"
-            onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface-hover)')}
-            onMouseLeave={e => (e.currentTarget.style.background = '')}><X size={15} /></button>
-        </div>
-        {formError && (
-          <div className="mb-4 p-3 rounded-lg text-red-400 text-xs" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)' }}>{formError}</div>
-        )}
-        <form onSubmit={onSubmit} className="space-y-3">
-          {children}
-          <div className="flex gap-2 pt-2">
-            <button type="button" onClick={onClose}
-              className="flex-1 py-2 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors"
-              style={{ border: '1px solid var(--border-subtle)' }}>Cancel</button>
-            <button type="submit" disabled={isPending}
-              className="flex-1 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-60 transition-[background,box-shadow]"
-              style={{ background: 'var(--accent)', boxShadow: '0 4px 12px rgba(20,97,210,0.3)' }}>
-              {isPending ? 'Saving…' : submitLabel}
-            </button>
+    <ModalOverlay onClose={onClose} maxWidth="max-w-sm">
+      {(close) => (
+        <div className="rounded-2xl p-6 shadow-2xl" style={{ background: 'var(--navy-800)', border: '1px solid rgba(20,97,210,0.18)', boxShadow: '0 32px 80px rgba(0,0,0,0.6)' }}>
+          <div className="flex items-center justify-between mb-5">
+            <h3 className="text-sm font-semibold text-white">{title}</h3>
+            <button onClick={close} className="p-1 rounded-lg text-slate-500 hover:text-slate-200 transition-colors"
+              onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface-hover)')}
+              onMouseLeave={e => (e.currentTarget.style.background = '')}><X size={15} /></button>
           </div>
-        </form>
-      </div>
-    </div>
+          {formError && (
+            <div className="mb-4 p-3 rounded-lg text-red-400 text-xs" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)' }}>{formError}</div>
+          )}
+          <form onSubmit={onSubmit} className="space-y-3">
+            {children}
+            <div className="flex gap-2 pt-2">
+              <button type="button" onClick={close}
+                className="flex-1 py-2 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors"
+                style={{ border: '1px solid var(--border-subtle)' }}>Cancel</button>
+              <button type="submit" disabled={isPending}
+                className="flex-1 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-60 transition-[background,box-shadow]"
+                style={{ background: 'var(--accent)', boxShadow: '0 4px 12px rgba(20,97,210,0.3)' }}>
+                {isPending ? 'Saving…' : submitLabel}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </ModalOverlay>
   )
 }
 
