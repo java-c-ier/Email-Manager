@@ -53,15 +53,19 @@ export default function EmailReader({ mailboxConfigId, emailId, access, onStatus
 
   useEffect(() => {
     if (email?.id) {
-      qc.setQueriesData<PagedEmailsCache>(
-        { queryKey: ['emails', mailboxConfigId] },
-        (old) => old?.items
-          ? { ...old, items: old.items.map((e) => e.id === emailId ? { ...e, isRead: true } : e) }
-          : old
-      )
-      listRefetch?.()
+      if (access.canMarkUnread) {
+        // Backend marked email as read — sync local cache
+        qc.setQueriesData<PagedEmailsCache>(
+          { queryKey: ['emails', mailboxConfigId] },
+          (old) => old?.items
+            ? { ...old, items: old.items.map((e) => e.id === emailId ? { ...e, isRead: true } : e) }
+            : old
+        )
+        listRefetch?.()
+      }
+      // If !canMarkUnread: backend skipped auto-mark-read, keep local state as-is
     }
-  }, [email?.id, emailId, mailboxConfigId, qc, listRefetch])
+  }, [email?.id, emailId, mailboxConfigId, qc, listRefetch, access.canMarkUnread])
 
   const markUnreadMut = useMutation({
     mutationFn: () => markUnread(mailboxConfigId, emailId),

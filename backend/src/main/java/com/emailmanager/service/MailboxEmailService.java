@@ -138,6 +138,10 @@ public class MailboxEmailService {
     }
 
     public EmailDto getEmail(String mailboxConfigId, String messageId) {
+        return getEmail(mailboxConfigId, messageId, true);
+    }
+
+    public EmailDto getEmail(String mailboxConfigId, String messageId, boolean autoMarkRead) {
         MailboxConfig config = configService.findOrThrow(mailboxConfigId);
         String url = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail()
             + "/messages/" + messageId + "?$select=id,subject,body,isRead,receivedDateTime,sentDateTime,sender,toRecipients,ccRecipients,hasAttachments,importance,webLink";
@@ -152,7 +156,7 @@ public class MailboxEmailService {
             dto.setBodyContent(resolveInlineImages(config, token, messageId, dto.getBodyContent()));
         }
 
-        if (!dto.isRead()) {
+        if (autoMarkRead && !dto.isRead()) {
             String patchUrl = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail() + "/messages/" + messageId;
             graphPatch(patchUrl, token, "{\"isRead\":true}");
             dto.setRead(true);

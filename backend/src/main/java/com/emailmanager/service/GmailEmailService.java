@@ -144,6 +144,10 @@ public class GmailEmailService {
     }
 
     public EmailDto getEmail(String mailboxConfigId, String messageId) {
+        return getEmail(mailboxConfigId, messageId, true);
+    }
+
+    public EmailDto getEmail(String mailboxConfigId, String messageId, boolean autoMarkRead) {
         MailboxConfig config = configService.findOrThrow(mailboxConfigId);
         try {
             return withStore(config, store -> {
@@ -156,7 +160,7 @@ public class GmailEmailService {
                     if (msg == null) throw new GraphApiException("Message not found: " + messageId);
 
                     EmailDto dto = toFullDto(msg, uidFolder);
-                    if (!msg.isSet(Flags.Flag.SEEN)) {
+                    if (autoMarkRead && !msg.isSet(Flags.Flag.SEEN)) {
                         msg.setFlag(Flags.Flag.SEEN, true);
                         dto.setRead(true);
                     }

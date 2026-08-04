@@ -1,9 +1,10 @@
 import { useRef, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Mail, Settings, LogOut, Sun, Moon, ChevronDown, Shield } from 'lucide-react'
+import { Mail, Settings, LogOut, Sun, Moon, ChevronDown, Shield, KeyRound } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import { useAuthStore } from '../../store/auth'
 import { useThemeStore } from '../../store/theme'
+import ChangePasswordModal from '../ui/ChangePasswordModal'
 
 interface TopbarProps {
   onAdminClick?: () => void
@@ -15,6 +16,7 @@ export default function Topbar({ onAdminClick }: TopbarProps) {
   const { theme, toggle } = useThemeStore()
   const isDark = theme === 'dark'
   const [open, setOpen] = useState(false)
+  const [showChangePw, setShowChangePw] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
 
   const handleLogout = () => {
@@ -42,6 +44,7 @@ export default function Topbar({ onAdminClick }: TopbarProps) {
   }, [open])
 
   return (
+  <>
     <header
       className="h-14 flex items-center justify-between px-5 flex-shrink-0"
       style={{
@@ -174,6 +177,17 @@ export default function Topbar({ onAdminClick }: TopbarProps) {
                   Admin Panel
                 </button>
               )}
+              {/* Change password — available to all users */}
+              <button
+                onClick={() => { setOpen(false); setShowChangePw(true) }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition-all"
+                style={{ color: 'var(--text-secondary)' }}
+                onMouseEnter={e => { e.currentTarget.style.background = 'rgba(20,97,210,0.08)'; e.currentTarget.style.color = 'var(--badge-blue)' }}
+                onMouseLeave={e => { e.currentTarget.style.background = ''; e.currentTarget.style.color = 'var(--text-secondary)' }}
+              >
+                <KeyRound size={14} />
+                Change password
+              </button>
             </div>
 
             {/* Sign out */}
@@ -194,5 +208,8 @@ export default function Topbar({ onAdminClick }: TopbarProps) {
       </div>
       </div>
     </header>
+
+    {showChangePw && <ChangePasswordModal onClose={() => setShowChangePw(false)} />}
+  </>
   )
 }

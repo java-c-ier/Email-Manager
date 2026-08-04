@@ -89,16 +89,20 @@ public class MailboxEmailController {
         @AuthenticationPrincipal UserDetails principal
     ) {
         User user = userService.findUserByUsername(principal.getUsername());
+        // Admins can always mark read; for regular users gate on canMarkUnread permission.
+        // If user cannot mark unread they cannot undo a read-mark, so skip auto-marking.
+        boolean autoMarkRead = true;
         if (!isAdmin(principal)) {
             MailboxUserAccess access = userService.getAccessOrThrow(user.getId(), mailboxConfigId);
             if (!access.isCanRead()) {
                 throw new ForbiddenException("Read permission not granted for this mailbox");
             }
+            autoMarkRead = access.isCanMarkUnread();
         }
         try {
             EmailDto result = isGmail(mailboxConfigId)
-                ? gmailEmailService.getEmail(mailboxConfigId, messageId)
-                : azureEmailService.getEmail(mailboxConfigId, messageId);
+                ? gmailEmailService.getEmail(mailboxConfigId, messageId, autoMarkRead)
+                : azureEmailService.getEmail(mailboxConfigId, messageId, autoMarkRead);
             return ApiResponse.ok(result);
         } catch (Exception ex) {
             errorService.logAsync(mailboxConfigId, "GET_EMAIL", "PROVIDER_ERROR", user.getUsername(), ex);

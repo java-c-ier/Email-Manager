@@ -6,3 +6,8 @@ export const login = async (username: string, password: string): Promise<LoginRe
   if (!data.success || !data.data) throw new Error(data.error || 'Login failed')
   return data.data
 }
+
+export const changePassword = async (currentPassword: string, newPassword: string): Promise<void> => {
+  const { data } = await api.post<ApiResponse<null>>('/auth/change-password', { currentPassword, newPassword })
+  if (!data.success) throw new Error(data.error || 'Failed to change password')
+}

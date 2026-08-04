@@ -64,7 +64,13 @@ export default function InboxPage() {
     listRefetchFnRef.current = refetch
   }, [])
 
-  const access = { canRead: true, canMarkUnread: true, canDelete: true }
+  // Derive per-mailbox permissions. canMarkUnread is undefined for admins (full access → true).
+  const selectedMailbox = mailboxes.find(mb => mb.id === selectedMailboxId)
+  const access = {
+    canRead: true,
+    canMarkUnread: selectedMailbox?.canMarkUnread ?? true,
+    canDelete: true,
+  }
 
   return (
     <div className="h-screen flex flex-col overflow-hidden" style={{ background: 'var(--navy-900)' }}>

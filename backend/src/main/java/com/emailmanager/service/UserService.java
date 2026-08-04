@@ -121,6 +121,9 @@ public class UserService {
                 dto.setMailboxEmail(c.getMailboxEmail());
                 dto.setProvider(c.getProvider() != null ? c.getProvider().name() : null);
                 dto.setStatus(c.getStatus());
+                dto.setSortOrder(c.getSortOrder());
+                // include per-mailbox permissions so frontend can adapt behaviour
+                dto.setCanMarkUnread(a.isCanMarkUnread());
                 return dto;
             })
             .collect(Collectors.toList());
@@ -136,6 +139,16 @@ public class UserService {
     public User findUserByUsername(String username) {
         return userRepo.findByUsername(username)
             .orElseThrow(() -> new NotFoundException("User", username));
+    }
+
+    @Transactional
+    public void changePassword(String username, String currentPassword, String newPassword) {
+        User user = findUserByUsername(username);
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new AppException("Current password is incorrect", HttpStatus.BAD_REQUEST, "WRONG_PASSWORD");
+        }
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepo.save(user);
     }
 
     private User findUserOrThrow(String id) {

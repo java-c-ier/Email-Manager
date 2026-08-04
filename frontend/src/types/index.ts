@@ -40,6 +40,8 @@ export interface MailboxConfig {
   sortOrder: number
   createdDate: string
   updatedDate: string
+  // present only for non-admin users; undefined = full access (admin)
+  canMarkUnread?: boolean
 }
 
 export interface MailboxAccess {

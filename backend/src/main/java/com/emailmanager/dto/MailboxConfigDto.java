@@ -18,6 +18,8 @@ public class MailboxConfigDto {
     private int sortOrder;
     private LocalDateTime createdDate;
     private LocalDateTime updatedDate;
+    // populated only for non-admin /accessible endpoint; null = full access (admin)
+    private Boolean canMarkUnread;
 
     public static class Request {
         @NotBlank private String provider;
@@ -65,4 +67,6 @@ public class MailboxConfigDto {
     public void setCreatedDate(LocalDateTime createdDate) { this.createdDate = createdDate; }
     public LocalDateTime getUpdatedDate() { return updatedDate; }
     public void setUpdatedDate(LocalDateTime updatedDate) { this.updatedDate = updatedDate; }
+    public Boolean getCanMarkUnread() { return canMarkUnread; }
+    public void setCanMarkUnread(Boolean canMarkUnread) { this.canMarkUnread = canMarkUnread; }
 }
