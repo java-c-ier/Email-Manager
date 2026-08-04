@@ -1,0 +1,345 @@
+package com.emailmanager.service;
+
+import com.emailmanager.dto.EmailDto;
+import com.emailmanager.dto.PagedResponse;
+import com.emailmanager.entity.MailboxConfig;
+import com.emailmanager.exception.GraphApiException;
+import jakarta.annotation.PreDestroy;
+import jakarta.mail.*;
+import jakarta.mail.internet.InternetAddress;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Service
+public class GmailEmailService {
+
+    private static final Logger log = LoggerFactory.getLogger(GmailEmailService.class);
+    private static final String IMAP_HOST = "imap.gmail.com";
+    private static final int    IMAP_PORT = 993;
+
+    private final MailboxConfigService configService;
+    private final ConcurrentHashMap<String, Store> storeCache = new ConcurrentHashMap<>();
+
+    public GmailEmailService(MailboxConfigService configService) {
+        this.configService = configService;
+    }
+
+    // ── Connection ───────────────────────────────────────────────────────────────
+
+    private Store connectStore(MailboxConfig config) throws MessagingException {
+        String appPassword = config.getClientSecret();
+        Properties props = new Properties();
+        props.put("mail.store.protocol",         "imap");
+        props.put("mail.imap.host",              IMAP_HOST);
+        props.put("mail.imap.port",              String.valueOf(IMAP_PORT));
+        props.put("mail.imap.ssl.enable",        "true");
+        props.put("mail.imap.ssl.trust",         IMAP_HOST);
+        props.put("mail.imap.connectiontimeout", "10000");
+        props.put("mail.imap.timeout",           "10000");
+        props.put("mail.imap.writetimeout",      "10000");
+        props.put("mail.imap.auth.plain.disable","false");
+        Session session = Session.getInstance(props);
+        Store store = session.getStore("imap");
+        log.info("Connecting IMAP for {}", config.getMailboxEmail());
+        store.connect(IMAP_HOST, IMAP_PORT, config.getMailboxEmail(), appPassword);
+        log.info("IMAP connected for {}", config.getMailboxEmail());
+        return store;
+    }
+
+    /** Return a cached live Store, reconnecting automatically if the connection dropped. */
+    private Store getStore(MailboxConfig config) throws MessagingException {
+        String key = config.getId();
+        Store cached = storeCache.get(key);
+        if (cached != null && cached.isConnected()) {
+            return cached;
+        }
+        if (cached != null) {
+            try { cached.close(); } catch (Exception ignored) {}
+            storeCache.remove(key);
+        }
+        Store fresh = connectStore(config);
+        storeCache.put(key, fresh);
+        return fresh;
+    }
+
+    /** Execute an IMAP operation with one automatic reconnect on failure. */
+    private <T> T withStore(MailboxConfig config, StoreOperation<T> op) throws Exception {
+        try {
+            return op.run(getStore(config));
+        } catch (MessagingException e) {
+            log.warn("IMAP op failed ({}), reconnecting: {}", config.getMailboxEmail(), e.getMessage());
+            storeCache.remove(config.getId());
+            return op.run(getStore(config));
+        }
+    }
+
+    @FunctionalInterface
+    private interface StoreOperation<T> {
+        T run(Store store) throws Exception;
+    }
+
+    @PreDestroy
+    public void closeAll() {
+        storeCache.values().forEach(s -> { try { s.close(); } catch (Exception ignored) {} });
+        storeCache.clear();
+    }
+
+    // ── Public API ───────────────────────────────────────────────────────────────
+
+    public PagedResponse<EmailDto> listEmails(String mailboxConfigId, String folder, String nextLink, int size) {
+        MailboxConfig config = configService.findOrThrow(mailboxConfigId);
+        try {
+            return withStore(config, store -> {
+                Folder imapFolder = store.getFolder(mapFolder(folder));
+                try {
+                    imapFolder.open(Folder.READ_ONLY);
+                    int total = imapFolder.getMessageCount();
+                    long unread = imapFolder.getUnreadMessageCount();
+                    if (total == 0) return new PagedResponse<>(List.of(), null, 0L, 0L);
+
+                    int offset = 0;
+                    if (nextLink != null && !nextLink.isBlank()) {
+                        try { offset = Integer.parseInt(nextLink); } catch (NumberFormatException ignored) {}
+                    }
+
+                    int toSeq   = total - offset;
+                    int fromSeq = Math.max(1, toSeq - size + 1);
+                    if (toSeq < 1) return new PagedResponse<>(List.of(), null, (long) total);
+
+                    Message[] messages = imapFolder.getMessages(fromSeq, toSeq);
+                    FetchProfile fp = new FetchProfile();
+                    fp.add(FetchProfile.Item.ENVELOPE);
+                    fp.add(FetchProfile.Item.FLAGS);
+                    fp.add(UIDFolder.FetchProfileItem.UID);
+                    imapFolder.fetch(messages, fp);
+
+                    List<Message> reversed = new ArrayList<>(Arrays.asList(messages));
+                    Collections.reverse(reversed);
+
+                    List<EmailDto> emails = new ArrayList<>();
+                    UIDFolder uidFolder = (UIDFolder) imapFolder;
+                    for (Message msg : reversed) {
+                        try { emails.add(toListDto(msg, uidFolder)); }
+                        catch (Exception e) { log.warn("Skip message in list: {}", e.getMessage()); }
+                    }
+
+                    int fetched = toSeq - fromSeq + 1;
+                    String newNextLink = (offset + fetched < total) ? String.valueOf(offset + fetched) : null;
+                    Long unreadVal = (offset == 0) ? unread : null;
+                    return new PagedResponse<>(emails, newNextLink, (long) total, unreadVal);
+                } finally {
+                    if (imapFolder.isOpen()) imapFolder.close(false);
+                }
+            });
+        } catch (GraphApiException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("IMAP list failed for {}: {}", mailboxConfigId, e.getMessage(), e);
+            throw new GraphApiException("IMAP list failed: " + e.getMessage());
+        }
+    }
+
+    public EmailDto getEmail(String mailboxConfigId, String messageId) {
+        MailboxConfig config = configService.findOrThrow(mailboxConfigId);
+        try {
+            return withStore(config, store -> {
+                Folder imapFolder = store.getFolder("INBOX");
+                try {
+                    imapFolder.open(Folder.READ_WRITE);
+                    long uid = Long.parseLong(messageId);
+                    UIDFolder uidFolder = (UIDFolder) imapFolder;
+                    Message msg = uidFolder.getMessageByUID(uid);
+                    if (msg == null) throw new GraphApiException("Message not found: " + messageId);
+
+                    EmailDto dto = toFullDto(msg, uidFolder);
+                    if (!msg.isSet(Flags.Flag.SEEN)) {
+                        msg.setFlag(Flags.Flag.SEEN, true);
+                        dto.setRead(true);
+                    }
+                    return dto;
+                } finally {
+                    if (imapFolder.isOpen()) imapFolder.close(false);
+                }
+            });
+        } catch (GraphApiException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("IMAP get failed for {}: {}", mailboxConfigId, e.getMessage(), e);
+            throw new GraphApiException("IMAP get failed: " + e.getMessage());
+        }
+    }
+
+    public void markAsRead(String mailboxConfigId, String messageId, boolean isRead) {
+        MailboxConfig config = configService.findOrThrow(mailboxConfigId);
+        try {
+            withStore(config, store -> {
+                Folder imapFolder = store.getFolder("INBOX");
+                try {
+                    imapFolder.open(Folder.READ_WRITE);
+                    long uid = Long.parseLong(messageId);
+                    Message msg = ((UIDFolder) imapFolder).getMessageByUID(uid);
+                    if (msg != null) msg.setFlag(Flags.Flag.SEEN, isRead);
+                    return null;
+                } finally {
+                    if (imapFolder.isOpen()) imapFolder.close(false);
+                }
+            });
+        } catch (Exception e) {
+            throw new GraphApiException("IMAP mark-read failed: " + e.getMessage());
+        }
+    }
+
+    public void deleteEmail(String mailboxConfigId, String messageId) {
+        MailboxConfig config = configService.findOrThrow(mailboxConfigId);
+        try {
+            withStore(config, store -> {
+                Folder imapFolder = store.getFolder("INBOX");
+                try {
+                    imapFolder.open(Folder.READ_WRITE);
+                    long uid = Long.parseLong(messageId);
+                    Message msg = ((UIDFolder) imapFolder).getMessageByUID(uid);
+                    if (msg != null) msg.setFlag(Flags.Flag.DELETED, true);
+                    return null;
+                } finally {
+                    // expunge=true moves deleted messages to Trash in Gmail
+                    if (imapFolder.isOpen()) imapFolder.close(true);
+                }
+            });
+        } catch (Exception e) {
+            throw new GraphApiException("IMAP delete failed: " + e.getMessage());
+        }
+    }
+
+    // ── Parsing ──────────────────────────────────────────────────────────────────
+
+    private EmailDto toListDto(Message msg, UIDFolder uidFolder) throws Exception {
+        EmailDto dto = new EmailDto();
+        dto.setId(String.valueOf(uidFolder.getUID(msg)));
+        dto.setSubject(msg.getSubject() != null ? msg.getSubject() : "(no subject)");
+        dto.setRead(msg.isSet(Flags.Flag.SEEN));
+        dto.setSender(parseSender(msg));
+        Date sent = msg.getSentDate() != null ? msg.getSentDate() : msg.getReceivedDate();
+        if (sent != null) dto.setReceivedDateTime(sent.toInstant().toString());
+        // Do NOT call getContent() here — triggers individual FETCH BODY per message
+        dto.setBodyPreview("");
+        dto.setHasAttachments(false);
+        dto.setWebLink("https://mail.google.com/mail/#inbox");
+        dto.setImportance("normal");
+        return dto;
+    }
+
+    private EmailDto toFullDto(Message msg, UIDFolder uidFolder) throws Exception {
+        EmailDto dto = toListDto(msg, uidFolder);
+        String[] body = extractBody(msg);
+        dto.setBodyContent(body[0]);
+        dto.setBodyContentType("html".equals(body[1]) ? "html" : "text");
+        if ("html".equals(body[1]) && body[0] != null && body[0].contains("cid:")) {
+            dto.setBodyContent(resolveInlineImages(msg, body[0]));
+        }
+        dto.setToRecipients(parseRecipients(msg.getRecipients(Message.RecipientType.TO)));
+        dto.setCcRecipients(parseRecipients(msg.getRecipients(Message.RecipientType.CC)));
+        return dto;
+    }
+
+    private List<EmailDto.RecipientDto> parseRecipients(Address[] addresses) {
+        List<EmailDto.RecipientDto> list = new ArrayList<>();
+        if (addresses == null) return list;
+        for (Address addr : addresses) {
+            if (addr instanceof InternetAddress ia) {
+                EmailDto.RecipientDto rd = new EmailDto.RecipientDto();
+                rd.setName(ia.getPersonal() != null ? ia.getPersonal() : ia.getAddress());
+                rd.setAddress(ia.getAddress());
+                list.add(rd);
+            }
+        }
+        return list;
+    }
+
+    /** Returns [content, "html"|"text"] */
+    private String[] extractBody(Part part) throws Exception {
+        if (part.isMimeType("text/html")) {
+            Object c = part.getContent();
+            return new String[]{c instanceof String s ? s : c.toString(), "html"};
+        }
+        if (part.isMimeType("text/plain")) {
+            Object c = part.getContent();
+            return new String[]{c instanceof String s ? s : c.toString(), "text"};
+        }
+        if (part.isMimeType("multipart/*")) {
+            Multipart mp = (Multipart) part.getContent();
+            String html = null, text = null;
+            for (int i = 0; i < mp.getCount(); i++) {
+                BodyPart bp = mp.getBodyPart(i);
+                String disp = bp.getDisposition();
+                if (Part.ATTACHMENT.equalsIgnoreCase(disp)) continue;
+                String[] r = extractBody(bp);
+                if ("html".equals(r[1]) && html == null) html = r[0];
+                else if ("text".equals(r[1]) && text == null) text = r[0];
+            }
+            if (html != null) return new String[]{html, "html"};
+            if (text != null) return new String[]{text, "text"};
+        }
+        return new String[]{"", "text"};
+    }
+
+    private String resolveInlineImages(Message msg, String html) {
+        try {
+            Object content = msg.getContent();
+            if (content instanceof Multipart mp) {
+                html = resolveInMultipart(mp, html);
+            }
+        } catch (Exception e) {
+            log.debug("Inline image resolution skipped: {}", e.getMessage());
+        }
+        return html;
+    }
+
+    private String resolveInMultipart(Multipart mp, String html) throws Exception {
+        for (int i = 0; i < mp.getCount(); i++) {
+            BodyPart bp = mp.getBodyPart(i);
+            String[] cids = bp.getHeader("Content-ID");
+            if (cids != null && cids.length > 0) {
+                String cid = cids[0].replaceAll("[<>]", "").trim();
+                String ct  = bp.getContentType().split(";")[0].trim().toLowerCase();
+                if (ct.startsWith("image/")) {
+                    try {
+                        byte[] bytes = bp.getInputStream().readAllBytes();
+                        String b64 = Base64.getEncoder().encodeToString(bytes);
+                        html = html.replace("cid:" + cid, "data:" + ct + ";base64," + b64);
+                    } catch (Exception ignored) {}
+                }
+            }
+            if (bp.isMimeType("multipart/*")) {
+                html = resolveInMultipart((Multipart) bp.getContent(), html);
+            }
+        }
+        return html;
+    }
+
+    private EmailDto.SenderDto parseSender(Message msg) {
+        EmailDto.SenderDto s = new EmailDto.SenderDto();
+        try {
+            Address[] froms = msg.getFrom();
+            if (froms != null && froms.length > 0 && froms[0] instanceof InternetAddress ia) {
+                s.setName(ia.getPersonal() != null ? ia.getPersonal() : ia.getAddress());
+                s.setAddress(ia.getAddress());
+            }
+        } catch (Exception ignored) {}
+        return s;
+    }
+
+    private String mapFolder(String folder) {
+        if (folder == null) return "INBOX";
+        return switch (folder.toLowerCase()) {
+            case "sent"   -> "[Gmail]/Sent Mail";
+            case "drafts" -> "[Gmail]/Drafts";
+            case "spam"   -> "[Gmail]/Spam";
+            case "trash"  -> "[Gmail]/Trash";
+            default       -> "INBOX";
+        };
+    }
+}
