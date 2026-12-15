@@ -9,6 +9,18 @@ import java.util.concurrent.Executor;
 @Configuration
 public class AsyncConfig {
 
+    /** Runs independent Graph calls for one request in parallel (attachments, unread count, mark-read). */
+    @Bean(name = "graphExecutor")
+    public Executor graphExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(8);
+        executor.setMaxPoolSize(16);
+        executor.setQueueCapacity(200);
+        executor.setThreadNamePrefix("Graph-");
+        executor.initialize();
+        return executor;
+    }
+
     @Bean(name = "errorLogExecutor")
     public Executor errorLogExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();

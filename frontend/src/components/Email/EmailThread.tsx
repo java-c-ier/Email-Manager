@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { getThread } from '../../api/mailbox'
+import { getThread, threadQueryKey, THREAD_STALE_MS } from '../../api/mailbox'
 import MessageCard from './MessageCard'
 
 /** Earlier messages of the opened mail's conversation, newest first (same order as the mailbox). */
 export default function EmailThread({ mailboxConfigId, emailId }: { mailboxConfigId: string; emailId: string }) {
   const { data: thread } = useQuery({
-    queryKey: ['thread', mailboxConfigId, emailId],
+    queryKey: threadQueryKey(mailboxConfigId, emailId),
     queryFn: () => getThread(mailboxConfigId, emailId),
+    staleTime: THREAD_STALE_MS,
     enabled: !!emailId,
     retry: false,
     refetchOnWindowFocus: false,

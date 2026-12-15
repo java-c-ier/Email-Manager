@@ -9,9 +9,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.*;
 
 import org.springframework.stereotype.Service;
@@ -26,6 +27,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 
 @Service
 public class MailboxEmailService {
@@ -36,22 +40,44 @@ public class MailboxEmailService {
     private final MailboxConfigService configService;
     private final ObjectMapper objectMapper;
     private final int pageSize;
+    private final CacheManager cacheManager;
+    private final Executor graphExecutor;
 
     public MailboxEmailService(
         RestTemplate graphRestTemplate,
         MailboxConfigService configService,
         ObjectMapper objectMapper,
+        CacheManager cacheManager,
+        @Qualifier("graphExecutor") Executor graphExecutor,
         @Value("${app.graph.page-size:50}") int pageSize
     ) {
         this.restTemplate = graphRestTemplate;
         this.configService = configService;
         this.objectMapper = objectMapper;
+        this.cacheManager = cacheManager;
+        this.graphExecutor = graphExecutor;
         this.pageSize = pageSize;
     }
 
-    @CacheEvict(value = CacheConfig.GRAPH_TOKEN_CACHE, key = "#mailboxConfigId")
+    // The token cache is used programmatically: @Cacheable/@CacheEvict on methods called from within
+    // this class are skipped by Spring's proxy, so every Graph request used to fetch a fresh token.
+    private Cache tokenCache() {
+        return cacheManager.getCache(CacheConfig.GRAPH_TOKEN_CACHE);
+    }
+
     public void evictToken(String mailboxConfigId) {
         log.info("Evicting expired Graph token for {}", mailboxConfigId);
+        tokenCache().evict(mailboxConfigId);
+    }
+
+    /** Waits for a parallel Graph call, rethrowing its original exception (e.g. GraphApiException). */
+    private static <T> T await(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RuntimeException re) throw re;
+            throw e;
+        }
     }
 
     /** graphGet with automatic token-refresh on 401. */
@@ -69,8 +95,15 @@ public class MailboxEmailService {
         }
     }
 
-    @Cacheable(value = CacheConfig.GRAPH_TOKEN_CACHE, key = "#mailboxConfigId")
     public String acquireToken(String mailboxConfigId) {
+        String cached = tokenCache().get(mailboxConfigId, String.class);
+        if (cached != null) return cached;
+        String token = fetchToken(mailboxConfigId);
+        tokenCache().put(mailboxConfigId, token);
+        return token;
+    }
+
+    private String fetchToken(String mailboxConfigId) {
         MailboxConfig config = configService.findOrThrow(mailboxConfigId);
         String clientSecret = config.getClientSecret();
 
@@ -137,20 +170,26 @@ public class MailboxEmailService {
         HttpHeaders extraHeaders = new HttpHeaders();
         if (isFirstPage) extraHeaders.set("ConsistencyLevel", "eventual");
 
+        // Unread count is a separate Graph call — run it alongside the message list instead of after it.
+        CompletableFuture<Long> unreadFuture = null;
+        if (isFirstPage && searchParam == null) {
+            String folderUrl = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail()
+                + "/mailFolders/" + folder + "?$select=unreadItemCount";
+            unreadFuture = CompletableFuture.supplyAsync(() -> {
+                try {
+                    JsonNode folderNode = graphGetAutoRefresh(folderUrl, mailboxConfigId, null);
+                    return folderNode.path("unreadItemCount").isMissingNode() ? null : folderNode.path("unreadItemCount").asLong();
+                } catch (Exception ignored) {
+                    return null;
+                }
+            }, graphExecutor);
+        }
+
         JsonNode response = graphGetAutoRefresh(url, mailboxConfigId, extraHeaders);
         List<EmailDto> emails = parseEmailList(response.path("value"));
         String next = extractNextLink(response);
         Long totalCount = isFirstPage ? extractTotalCount(response) : null;
-        Long unreadCount = null;
-        if (isFirstPage && searchParam == null) {
-            try {
-                String folderUrl = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail()
-                    + "/mailFolders/" + folder + "?$select=unreadItemCount";
-                JsonNode folderNode = graphGetAutoRefresh(folderUrl, mailboxConfigId, null);
-                if (!folderNode.path("unreadItemCount").isMissingNode())
-                    unreadCount = folderNode.path("unreadItemCount").asLong();
-            } catch (Exception ignored) {}
-        }
+        Long unreadCount = unreadFuture != null ? unreadFuture.join() : null;
         return new PagedResponse<>(emails, next, totalCount, unreadCount);
     }
 
@@ -163,9 +202,19 @@ public class MailboxEmailService {
         String url = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail()
             + "/messages/" + messageId + "?$select=id,subject,body,isRead,receivedDateTime,sentDateTime,sender,toRecipients,ccRecipients,hasAttachments,importance,webLink";
         JsonNode node = graphGetAutoRefresh(url, mailboxConfigId, null);
-        // acquireToken is @Cacheable — returns the (possibly just-refreshed) token for subsequent calls
+        // acquireToken returns the cached (possibly just-refreshed) token
         String token = acquireToken(mailboxConfigId);
         EmailDto dto = parseEmail(node);
+
+        // The attachment list, mark-as-read and inline-image lookups are independent — run them together.
+        CompletableFuture<List<EmailDto.AttachmentDto>> attachmentsFuture = dto.isHasAttachments()
+            ? CompletableFuture.supplyAsync(() -> fetchAttachments(config, token, messageId), graphExecutor)
+            : null;
+        CompletableFuture<Void> markReadFuture = null;
+        if (autoMarkRead && !dto.isRead()) {
+            String patchUrl = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail() + "/messages/" + messageId;
+            markReadFuture = CompletableFuture.runAsync(() -> graphPatch(patchUrl, token, "{\"isRead\":true}"), graphExecutor);
+        }
 
         if ("html".equalsIgnoreCase(dto.getBodyContentType())
                 && dto.getBodyContent() != null
@@ -173,13 +222,9 @@ public class MailboxEmailService {
             dto.setBodyContent(resolveInlineImages(config, token, messageId, dto.getBodyContent()));
         }
 
-        if (dto.isHasAttachments()) {
-            dto.setAttachments(fetchAttachments(config, token, messageId));
-        }
-
-        if (autoMarkRead && !dto.isRead()) {
-            String patchUrl = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail() + "/messages/" + messageId;
-            graphPatch(patchUrl, token, "{\"isRead\":true}");
+        if (attachmentsFuture != null) dto.setAttachments(await(attachmentsFuture));
+        if (markReadFuture != null) {
+            await(markReadFuture);
             dto.setRead(true);
         }
         return dto;
@@ -222,9 +267,13 @@ public class MailboxEmailService {
         thread.sort(Comparator.comparing(e -> e.getReceivedDateTime() == null ? "" : e.getReceivedDateTime()));
 
         String token = acquireToken(mailboxConfigId);
+        List<CompletableFuture<Void>> lookups = new ArrayList<>();
         for (EmailDto e : thread) {
-            if (e.isHasAttachments()) e.setAttachments(fetchAttachments(config, token, e.getId()));
+            if (e.isHasAttachments()) {
+                lookups.add(CompletableFuture.runAsync(() -> e.setAttachments(fetchAttachments(config, token, e.getId())), graphExecutor));
+            }
         }
+        lookups.forEach(CompletableFuture::join);
         return thread;
     }
 

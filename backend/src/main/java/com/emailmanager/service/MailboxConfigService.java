@@ -10,6 +10,7 @@ import com.emailmanager.repository.MailboxConfigRepository;
 import com.emailmanager.repository.MailboxErrorLogRepository;
 import com.emailmanager.repository.MailboxUserAccessRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,17 +24,20 @@ public class MailboxConfigService {
     private final MailboxConfigRepository repo;
     private final MailboxUserAccessRepository accessRepo;
     private final MailboxErrorLogRepository errorLogRepo;
+    private final CacheManager cacheManager;
     private final String tokenUrlTemplate;
 
     public MailboxConfigService(
         MailboxConfigRepository repo,
         MailboxUserAccessRepository accessRepo,
         MailboxErrorLogRepository errorLogRepo,
+        CacheManager cacheManager,
         @Value("${app.graph.token-url-template}") String tokenUrlTemplate
     ) {
         this.repo = repo;
         this.accessRepo = accessRepo;
         this.errorLogRepo = errorLogRepo;
+        this.cacheManager = cacheManager;
         this.tokenUrlTemplate = tokenUrlTemplate;
     }
 
@@ -117,7 +121,13 @@ public class MailboxConfigService {
             config.setTokenUrl("");
             config.setGraphBaseUrl("");
         }
+        evictCachedToken(id); // credentials/tenant may have changed
         return toDto(repo.save(config));
+    }
+
+    private void evictCachedToken(String id) {
+        var cache = cacheManager.getCache(com.emailmanager.config.CacheConfig.GRAPH_TOKEN_CACHE);
+        if (cache != null) cache.evict(id);
     }
 
     /** Permanently removes the mailbox and the access grants / error logs that reference it. */
@@ -127,6 +137,7 @@ public class MailboxConfigService {
         accessRepo.deleteAllByMailboxId(id);
         errorLogRepo.deleteAllByMailboxId(id);
         repo.delete(config);
+        evictCachedToken(id);
     }
 
     public MailboxConfig findOrThrow(String id) {

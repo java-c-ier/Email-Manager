@@ -33,6 +33,10 @@ export const getEmail = async (mailboxConfigId: string, messageId: string): Prom
   return data.data!
 }
 
+export const threadQueryKey = (mailboxConfigId: string, messageId: string) => ['thread', mailboxConfigId, messageId]
+/** Keeps a prefetched thread from being fetched again when the thread component mounts. */
+export const THREAD_STALE_MS = 60_000
+
 export const getThread = async (mailboxConfigId: string, messageId: string): Promise<Email[]> => {
   const { data } = await api.get<ApiResponse<Email[]>>(
     `/mailbox/${mailboxConfigId}/emails/${messageId}/thread`

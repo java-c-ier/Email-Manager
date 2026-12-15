@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { getEmail, markUnread, deleteEmail } from '../../api/mailbox'
+import { getEmail, getThread, threadQueryKey, THREAD_STALE_MS, markUnread, deleteEmail } from '../../api/mailbox'
 import { Loader2, MailX, ExternalLink, Trash2 } from 'lucide-react'
 import { useToastStore } from '../../store/toast'
 import { useAuthStore } from '../../store/auth'
@@ -42,6 +42,11 @@ export default function EmailReader({ mailboxConfigId, emailId, access, onStatus
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
+
+  // Start the conversation fetch now, in parallel with the mail itself (EmailThread only mounts after the mail loads).
+  useEffect(() => {
+    if (emailId) qc.prefetchQuery({ queryKey: threadQueryKey(mailboxConfigId, emailId), queryFn: () => getThread(mailboxConfigId, emailId), staleTime: THREAD_STALE_MS })
+  }, [qc, mailboxConfigId, emailId])
 
   useEffect(() => {
     if (error && isCredentialError((error as Error).message)) {
