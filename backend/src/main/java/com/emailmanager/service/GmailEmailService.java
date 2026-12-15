@@ -42,6 +42,8 @@ public class GmailEmailService {
         props.put("mail.imap.connectiontimeout", "10000");
         props.put("mail.imap.timeout",           "10000");
         props.put("mail.imap.writetimeout",      "10000");
+        // Default partial-fetch size is 16 KB (one round trip per chunk); larger chunks make big attachments far faster.
+        props.put("mail.imap.fetchsize",         "1048576");
         props.put("mail.imap.auth.plain.disable","false");
         Session session = Session.getInstance(props);
         Store store = session.getStore("imap");
@@ -293,30 +295,84 @@ public class GmailEmailService {
         }
         dto.setToRecipients(parseRecipients(msg.getRecipients(Message.RecipientType.TO)));
         dto.setCcRecipients(parseRecipients(msg.getRecipients(Message.RecipientType.CC)));
+        // Refs are "<folder key>:<index>" — the index is the attachment's position among the message's
+        // attachment parts, which downloadAttachment() resolves the same way.
+        String folderKey = folderKeyOf(uidFolder);
         List<EmailDto.AttachmentDto> attachments = new ArrayList<>();
-        collectAttachments(msg, attachments);
+        List<BodyPart> parts = attachmentParts(msg);
+        for (int i = 0; i < parts.size(); i++) {
+            BodyPart bp = parts.get(i);
+            String type = bp.getContentType().split(";")[0].trim().toLowerCase();
+            attachments.add(new EmailDto.AttachmentDto(folderKey + ":" + i,
+                MimeUtility.decodeText(bp.getFileName()), type, Math.max(bp.getSize(), 0)));
+        }
         dto.setAttachments(attachments);
         dto.setHasAttachments(!attachments.isEmpty());
         return dto;
     }
 
-    /** Names/types/sizes only — attachment bytes are never read. Inline (cid) images are skipped. */
-    private void collectAttachments(Part part, List<EmailDto.AttachmentDto> out) throws Exception {
+    private static String folderKeyOf(UIDFolder uidFolder) {
+        return "INBOX".equalsIgnoreCase(((Folder) uidFolder).getFullName()) ? "inbox" : "all";
+    }
+
+    /** Real attachments only (metadata, no bytes read). Inline (cid) images are skipped. */
+    private List<BodyPart> attachmentParts(Part part) throws Exception {
+        List<BodyPart> out = new ArrayList<>();
+        collectAttachmentParts(part, out);
+        return out;
+    }
+
+    private void collectAttachmentParts(Part part, List<BodyPart> out) throws Exception {
         if (!part.isMimeType("multipart/*")) return;
         Multipart mp = (Multipart) part.getContent();
         for (int i = 0; i < mp.getCount(); i++) {
             BodyPart bp = mp.getBodyPart(i);
             if (bp.isMimeType("multipart/*")) {
-                collectAttachments(bp, out);
+                collectAttachmentParts(bp, out);
                 continue;
             }
-            String fileName = bp.getFileName();
-            if (fileName == null) continue;
+            if (bp.getFileName() == null) continue;
             boolean inlineCid = !Part.ATTACHMENT.equalsIgnoreCase(bp.getDisposition())
                 && bp.getHeader("Content-ID") != null;
             if (inlineCid) continue;
-            String type = bp.getContentType().split(";")[0].trim().toLowerCase();
-            out.add(new EmailDto.AttachmentDto(MimeUtility.decodeText(fileName), type, Math.max(bp.getSize(), 0)));
+            out.add(bp);
+        }
+    }
+
+    /** Streams one attachment from IMAP to the sink; nothing is buffered in full or stored. */
+    public void downloadAttachment(String mailboxConfigId, String messageId, String ref, AttachmentSink sink) {
+        MailboxConfig config = configService.findOrThrow(mailboxConfigId);
+        String[] bits = ref == null ? new String[0] : ref.split(":", 2);
+        if (bits.length != 2 || !(bits[0].equals("inbox") || bits[0].equals("all")) || !bits[1].matches("\\d{1,4}")) {
+            throw new GraphApiException("Invalid attachment reference");
+        }
+        int index = Integer.parseInt(bits[1]);
+        try {
+            withStore(config, store -> {
+                Folder folder = store.getFolder("inbox".equals(bits[0]) ? "INBOX" : "[Gmail]/All Mail");
+                if (!folder.exists()) folder = store.getFolder("INBOX"); // same fallback as getThread()
+                try {
+                    folder.open(Folder.READ_ONLY);
+                    Message msg = ((UIDFolder) folder).getMessageByUID(Long.parseLong(messageId));
+                    if (msg == null) throw new GraphApiException("Message not found: " + messageId);
+                    List<BodyPart> parts = attachmentParts(msg);
+                    if (index >= parts.size()) throw new GraphApiException("Attachment not found");
+                    BodyPart bp = parts.get(index);
+                    String type = bp.getContentType().split(";")[0].trim().toLowerCase();
+                    try (java.io.InputStream in = bp.getInputStream();
+                         java.io.OutputStream out = sink.open(MimeUtility.decodeText(bp.getFileName()), type)) {
+                        in.transferTo(out);
+                    }
+                    return null;
+                } finally {
+                    if (folder.isOpen()) folder.close(false);
+                }
+            });
+        } catch (GraphApiException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("IMAP attachment download failed for {}: {}", mailboxConfigId, e.getMessage(), e);
+            throw new GraphApiException("IMAP attachment download failed: " + e.getMessage());
         }
     }
 

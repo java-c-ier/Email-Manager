@@ -234,11 +234,11 @@ public class MailboxEmailService {
     private List<EmailDto.AttachmentDto> fetchAttachments(MailboxConfig config, String token, String messageId) {
         List<EmailDto.AttachmentDto> list = new ArrayList<>();
         String url = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail()
-            + "/messages/" + messageId + "/attachments?$select=name,contentType,size,isInline";
+            + "/messages/" + messageId + "/attachments?$select=id,name,contentType,size,isInline";
         try {
             for (JsonNode att : graphGet(url, token, null).path("value")) {
                 if (att.path("isInline").asBoolean(false)) continue;
-                list.add(new EmailDto.AttachmentDto(text(att, "name"), text(att, "contentType"), att.path("size").asLong(0)));
+                list.add(new EmailDto.AttachmentDto(text(att, "id"), text(att, "name"), text(att, "contentType"), att.path("size").asLong(0)));
             }
         } catch (Exception e) {
             log.warn("Could not list attachments for {}: {}", messageId, e.getMessage());
@@ -275,6 +275,47 @@ public class MailboxEmailService {
         }
         lookups.forEach(CompletableFuture::join);
         return thread;
+    }
+
+    /**
+     * Streams one attachment straight from Graph to the sink; nothing is buffered in full or stored.
+     * fileName/contentType come from the attachment list the page already has, so no metadata call is needed.
+     */
+    public void downloadAttachment(String mailboxConfigId, String messageId, String attachmentId,
+                                   String fileName, String contentType, AttachmentSink sink) {
+        if (attachmentId == null || !attachmentId.matches("[A-Za-z0-9_=+/\\-]{1,1024}")) {
+            throw new GraphApiException("Invalid attachment reference");
+        }
+        MailboxConfig config = configService.findOrThrow(mailboxConfigId);
+        URI url = URI.create(config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail()
+            + "/messages/" + messageId + "/attachments/"
+            + URLEncoder.encode(attachmentId, StandardCharsets.UTF_8).replace("+", "%20") + "/$value");
+
+        for (int attempt = 1; ; attempt++) {
+            String token = acquireToken(mailboxConfigId);
+            try {
+                restTemplate.execute(url, HttpMethod.GET,
+                    req -> req.getHeaders().setBearerAuth(token),
+                    resp -> {
+                        try (java.io.InputStream in = resp.getBody();
+                             java.io.OutputStream out = sink.open(fileName, contentType)) {
+                            in.transferTo(out);
+                        }
+                        return null;
+                    });
+                return;
+            } catch (HttpStatusCodeException e) {
+                if (e.getStatusCode().value() == 401 && attempt == 1) { // cached token expired — refresh once
+                    evictToken(mailboxConfigId);
+                    continue;
+                }
+                throw new GraphApiException("Attachment download failed: " + e.getResponseBodyAsString(), e.getStatusCode().value());
+            } catch (GraphApiException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new GraphApiException("Attachment download error: " + e.getMessage());
+            }
+        }
     }
 
     private String resolveInlineImages(MailboxConfig config, String token, String messageId, String html) {

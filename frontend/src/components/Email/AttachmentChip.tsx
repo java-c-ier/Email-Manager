@@ -1,4 +1,7 @@
-import { File, FileArchive, FileImage, FileSpreadsheet, FileText } from 'lucide-react'
+import { useState } from 'react'
+import { File, FileArchive, FileImage, FileSpreadsheet, FileText, Loader2 } from 'lucide-react'
+import { downloadAttachment } from '../../api/mailbox'
+import { useToastStore } from '../../store/toast'
 import type { EmailAttachment } from '../../types'
 
 function kindOf(a: EmailAttachment) {
@@ -26,18 +29,46 @@ function formatSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export default function AttachmentChip({ attachment }: { attachment: EmailAttachment }) {
+/** Attachment chip. Clicking it downloads the file straight from the mailbox at that moment. */
+export default function AttachmentChip({ attachment, mailboxConfigId, messageId }: {
+  attachment: EmailAttachment
+  mailboxConfigId: string
+  messageId: string
+}) {
   const { Icon, color } = kindOf(attachment)
   const size = formatSize(attachment.size)
+  const [downloading, setDownloading] = useState(false)
+  const showToast = useToastStore((s) => s.show)
+
+  const handleClick = async () => {
+    if (downloading) return
+    setDownloading(true)
+    try {
+      await downloadAttachment(mailboxConfigId, messageId, attachment, (msg) =>
+        showToast(`Could not download ${attachment.name}: ${msg}`))
+    } catch (e) {
+      showToast(`Could not download ${attachment.name}: ${(e as Error).message}`)
+    } finally {
+      setDownloading(false)
+    }
+  }
+
   return (
-    <span
-      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs max-w-[260px]"
+    <button
+      type="button"
+      onClick={handleClick}
+      disabled={downloading}
+      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs max-w-[260px] cursor-pointer transition-colors disabled:cursor-wait"
       style={{ border: '1px solid var(--border-subtle)', background: 'var(--navy-700)' }}
-      title={size ? `${attachment.name} (${size})` : attachment.name}
+      onMouseEnter={e => (e.currentTarget.style.borderColor = 'rgba(20,97,210,0.45)')}
+      onMouseLeave={e => (e.currentTarget.style.borderColor = '')}
+      title={`Download ${attachment.name}${size ? ` (${size})` : ''}`}
     >
-      <Icon size={14} style={{ color, flexShrink: 0 }} />
+      {downloading
+        ? <Loader2 size={14} className="animate-spin text-[#1461d2] flex-shrink-0" />
+        : <Icon size={14} style={{ color, flexShrink: 0 }} />}
       <span className="truncate text-slate-300">{attachment.name}</span>
       {size && <span className="text-slate-600 flex-shrink-0">{size}</span>}
-    </span>
+    </button>
   )
 }

@@ -63,6 +63,7 @@ export interface EmailRecipient {
 }
 
 export interface EmailAttachment {
+  ref: string
   name: string
   contentType: string
   size: number

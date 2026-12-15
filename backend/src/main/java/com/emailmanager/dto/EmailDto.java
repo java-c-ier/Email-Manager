@@ -23,15 +23,19 @@ public class EmailDto {
 
     /** Metadata only — attachment bytes are never read or stored. */
     public static class AttachmentDto {
+        /** Opaque reference the download endpoint resolves back to this attachment. */
+        private String ref;
         private String name;
         private String contentType;
         private long size;
         public AttachmentDto() {}
-        public AttachmentDto(String name, String contentType, long size) {
+        public AttachmentDto(String ref, String name, String contentType, long size) {
+            this.ref = ref;
             this.name = name;
             this.contentType = contentType;
             this.size = size;
         }
+        public String getRef() { return ref; }
         public String getName() { return name; }
         public String getContentType() { return contentType; }
         public long getSize() { return size; }

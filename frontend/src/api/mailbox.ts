@@ -45,6 +45,38 @@ export const getThread = async (mailboxConfigId: string, messageId: string): Pro
   return data.data!
 }
 
+/**
+ * Starts a native browser download of one attachment, fetched straight from the mailbox at click time.
+ * The backend hands out a short-lived single-use link (the browser's download can't send our auth header);
+ * the browser then streams the file itself, so it starts immediately and shows its own progress.
+ */
+export const downloadAttachment = async (
+  mailboxConfigId: string,
+  messageId: string,
+  att: { ref: string; name: string; contentType: string },
+  onError: (message: string) => void
+): Promise<void> => {
+  const { data } = await api.post<ApiResponse<{ url: string }>>(
+    `/mailbox/${mailboxConfigId}/emails/${messageId}/attachment-link`,
+    null,
+    { params: { ref: att.ref, name: att.name, contentType: att.contentType } }
+  )
+  if (!data.success) throw new Error(data.error)
+
+  // A hidden iframe keeps the page in place. A real download never fires `load`; an error response (JSON) does.
+  const iframe = document.createElement('iframe')
+  iframe.style.display = 'none'
+  iframe.onload = () => {
+    try {
+      const body = JSON.parse(iframe.contentDocument?.body?.innerText ?? '')
+      if (body && body.success === false) onError(body.error || 'Download failed')
+    } catch { /* empty or unreadable document — nothing to report */ }
+  }
+  iframe.src = (api.defaults.baseURL ?? '') + data.data!.url
+  document.body.appendChild(iframe)
+  setTimeout(() => iframe.remove(), 120_000)
+}
+
 export const markRead =async (mailboxConfigId: string, messageId: string): Promise<void> => {
   await api.patch(`/mailbox/${mailboxConfigId}/emails/${messageId}/mark-read`)
 }

@@ -187,7 +187,7 @@ export default function EmailReader({ mailboxConfigId, emailId, access, onStatus
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-6" style={{ background: 'var(--navy-900)', overscrollBehaviorY: 'none', willChange: 'scroll-position', transform: 'translateZ(0)' }}>
         {/* Whole chain in one view, newest first: the opened mail, then the earlier messages */}
-        <MessageCard email={email} />
+        <MessageCard email={email} mailboxConfigId={mailboxConfigId} />
         <EmailThread mailboxConfigId={mailboxConfigId} emailId={emailId} />
       </div>
     </div>

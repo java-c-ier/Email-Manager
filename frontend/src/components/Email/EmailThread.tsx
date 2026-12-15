@@ -17,5 +17,5 @@ export default function EmailThread({ mailboxConfigId, emailId }: { mailboxConfi
   if (!thread || thread.length === 0) return null
 
   // API returns oldest first
-  return <>{[...thread].reverse().map(m => <MessageCard key={m.id} email={m} />)}</>
+  return <>{[...thread].reverse().map(m => <MessageCard key={m.id} email={m} mailboxConfigId={mailboxConfigId} />)}</>
 }

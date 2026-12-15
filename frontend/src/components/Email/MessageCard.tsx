@@ -22,7 +22,7 @@ function Recipients({ label, list }: { label: string; list?: EmailRecipient[] })
 }
 
 /** One message in a conversation: sender, date, recipients, attachment names, body. Click the header to collapse. */
-export default function MessageCard({ email }: { email: Email }) {
+export default function MessageCard({ email, mailboxConfigId }: { email: Email; mailboxConfigId: string }) {
   const [open, setOpen] = useState(true)
   const date = email.receivedDateTime ? format(parseISO(email.receivedDateTime), 'MMM d, yyyy · h:mm a') : ''
   const initial = (email.sender?.name || email.sender?.address || '?')[0].toUpperCase()
@@ -56,12 +56,12 @@ export default function MessageCard({ email }: { email: Email }) {
 
         {open && (
           <>
-            {/* Attachments (names only — nothing is downloaded or stored) */}
+            {/* Attachments — click one to download it straight from the mailbox */}
             {email.attachments && email.attachments.length > 0 && (
               <div className="flex items-start gap-2 pl-11">
                 <Paperclip size={12} className="text-slate-500 mt-1.5 flex-shrink-0" />
                 <div className="flex flex-wrap gap-1.5">
-                  {email.attachments.map((a, i) => <AttachmentChip key={i} attachment={a} />)}
+                  {email.attachments.map((a, i) => <AttachmentChip key={i} attachment={a} mailboxConfigId={mailboxConfigId} messageId={email.id} />)}
                 </div>
               </div>
             )}
