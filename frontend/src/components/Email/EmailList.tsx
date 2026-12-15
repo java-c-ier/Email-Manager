@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { listEmails } from '../../api/mailbox'
 import EmailItem from './EmailItem'
 import type { Email } from '../../types'
-import { Loader2, RefreshCw, ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react'
+import { Loader2, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, Search, X } from 'lucide-react'
 import { useToastStore } from '../../store/toast'
 import { useAuthStore } from '../../store/auth'
 
@@ -109,12 +109,32 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
   const [nextLinkStack, setNextLinkStack] = useState<string[]>([])
   const [totalCount, setTotalCount] = useState<number | null>(null)
   const [unreadCount, setUnreadCount] = useState<number | null>(null)
+  const [searchInput, setSearchInput] = useState('')
+  const [search, setSearch] = useState('') // committed query, sent to the server
   const currentNextLink = nextLinkStack[nextLinkStack.length - 1]
   const showToast = useToastStore((s) => s.show)
 
+  const commitSearch = (value: string) => {
+    const q = value.trim()
+    if (q === search) return
+    onPageChange?.()
+    setNextLinkStack([])
+    setSearch(q)
+  }
+
+  // Debounce typing; Enter commits immediately.
+  useEffect(() => {
+    const t = setTimeout(() => commitSearch(searchInput), 400)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInput])
+
+  // Search is per mailbox
+  useEffect(() => { setSearchInput(''); setSearch('') }, [mailboxConfigId])
+
   const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ['emails', mailboxConfigId, pageSize, currentNextLink ?? 'page1'],
-    queryFn: () => listEmails(mailboxConfigId, 'inbox', currentNextLink, pageSize),
+    queryKey: ['emails', mailboxConfigId, pageSize, currentNextLink ?? 'page1', search],
+    queryFn: () => listEmails(mailboxConfigId, 'inbox', currentNextLink, pageSize, search || undefined),
     enabled: !!mailboxConfigId,
     staleTime: 0,
     gcTime: 5 * 60 * 1000,
@@ -180,6 +200,27 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
           </button>
         </div>
 
+        <div className="relative">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+          <input
+            value={searchInput}
+            onChange={e => setSearchInput(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') commitSearch(searchInput) }}
+            placeholder="Search subject in mailbox"
+            className="w-full pl-8 pr-7 py-1.5 rounded-lg text-xs outline-none"
+            style={{ background: 'var(--navy-700)', color: 'var(--text-primary)', border: '1px solid var(--border-accent)' }}
+          />
+          {searchInput && (
+            <button
+              onClick={() => { setSearchInput(''); commitSearch('') }}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
+              aria-label="Clear search"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+
         <div className="flex items-center justify-between gap-2">
           <PageSizeDropdown value={pageSize} onChange={handleSizeChange} />
           <div className="flex items-center gap-0.5">
@@ -218,13 +259,23 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
         {data?.items.length === 0 && !isLoading && (
           <div className="flex flex-col items-center justify-center h-32 gap-2">
             <span className="text-2xl">📭</span>
-            <p className="text-xs text-slate-600">No emails</p>
+            <p className="text-xs text-slate-600">{search ? `No subjects match "${search}"` : 'No emails'}</p>
           </div>
         )}
       </div>
 
       {/* Footer */}
-      {data && data.items.length > 0 && (() => {
+      {data && data.items.length > 0 && search && (
+        <div
+          className="px-4 py-2 flex-shrink-0 flex items-center justify-center"
+          style={{ borderTop: '1px solid rgba(255,255,255,0.35)' }}
+        >
+          <span className="text-[11px] text-slate-500">
+            <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{data.totalCount ?? data.items.length}</span> matching subjects
+          </span>
+        </div>
+      )}
+      {data && data.items.length > 0 && !search && (() => {
         const total  = totalCount ?? data.items.length
         const unreads = unreadCount ?? 0
         const reads   = total - unreads

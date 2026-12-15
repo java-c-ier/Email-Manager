@@ -11,10 +11,12 @@ export const listEmails = async (
   mailboxConfigId: string,
   folder = 'inbox',
   nextLink?: string,
-  size = 20
+  size = 20,
+  search?: string
 ): Promise<PagedResponse<Email>> => {
   const params: Record<string, string | number> = { folder, size }
   if (nextLink) params.nextLink = nextLink
+  if (search) params.search = search
   const { data } = await api.get<ApiResponse<PagedResponse<Email>>>(
     `/mailbox/${mailboxConfigId}/emails`,
     { params }

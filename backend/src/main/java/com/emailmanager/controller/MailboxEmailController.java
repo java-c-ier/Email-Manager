@@ -62,6 +62,7 @@ public class MailboxEmailController {
         @RequestParam(defaultValue = "inbox") String folder,
         @RequestParam(required = false) String nextLink,
         @RequestParam(defaultValue = "20") int size,
+        @RequestParam(required = false) String search,
         @AuthenticationPrincipal UserDetails principal
     ) {
         User user = userService.findUserByUsername(principal.getUsername());
@@ -73,8 +74,8 @@ public class MailboxEmailController {
         }
         try {
             PagedResponse<EmailDto> result = isGmail(mailboxConfigId)
-                ? gmailEmailService.listEmails(mailboxConfigId, folder, nextLink, size)
-                : azureEmailService.listEmails(mailboxConfigId, folder, nextLink, size);
+                ? gmailEmailService.listEmails(mailboxConfigId, folder, nextLink, size, search)
+                : azureEmailService.listEmails(mailboxConfigId, folder, nextLink, size, search);
             return ApiResponse.ok(result);
         } catch (Exception ex) {
             errorService.logAsync(mailboxConfigId, "LIST_EMAILS", "PROVIDER_ERROR", user.getUsername(), ex);

@@ -91,9 +91,49 @@ public class GmailEmailService {
 
     // ── Public API ───────────────────────────────────────────────────────────────
 
-    public PagedResponse<EmailDto> listEmails(String mailboxConfigId, String folder, String nextLink, int size) {
+    /** Subject search over the whole folder; nextLink is a numeric offset into the (newest-first) hits. */
+    private PagedResponse<EmailDto> searchEmails(MailboxConfig config, String folder, String search, String nextLink, int size) throws Exception {
+        return withStore(config, store -> {
+            Folder imapFolder = store.getFolder(mapFolder(folder));
+            try {
+                imapFolder.open(Folder.READ_ONLY);
+                Message[] hits = imapFolder.search(new jakarta.mail.search.SubjectTerm(search));
+                int total = hits.length;
+                int offset = 0;
+                if (nextLink != null && !nextLink.isBlank()) {
+                    try { offset = Integer.parseInt(nextLink); } catch (NumberFormatException ignored) {}
+                }
+                // IMAP returns ascending sequence order; page from the newest end.
+                int to = total - offset;
+                if (to < 1) return new PagedResponse<>(List.of(), null, (long) total, null);
+                int from = Math.max(0, to - size);
+                Message[] page = Arrays.copyOfRange(hits, from, to);
+                FetchProfile fp = new FetchProfile();
+                fp.add(FetchProfile.Item.ENVELOPE);
+                fp.add(FetchProfile.Item.FLAGS);
+                fp.add(UIDFolder.FetchProfileItem.UID);
+                imapFolder.fetch(page, fp);
+
+                UIDFolder uidFolder = (UIDFolder) imapFolder;
+                List<EmailDto> emails = new ArrayList<>();
+                for (int i = page.length - 1; i >= 0; i--) {
+                    try { emails.add(toListDto(page[i], uidFolder)); }
+                    catch (Exception e) { log.warn("Skip message in search: {}", e.getMessage()); }
+                }
+                int consumed = offset + page.length;
+                return new PagedResponse<>(emails, consumed < total ? String.valueOf(consumed) : null, (long) total, null);
+            } finally {
+                if (imapFolder.isOpen()) imapFolder.close(false);
+            }
+        });
+    }
+
+    public PagedResponse<EmailDto> listEmails(String mailboxConfigId, String folder, String nextLink, int size, String search) {
         MailboxConfig config = configService.findOrThrow(mailboxConfigId);
         try {
+            if (search != null && !search.isBlank()) {
+                return searchEmails(config, folder, search.trim(), nextLink, size);
+            }
             return withStore(config, store -> {
                 Folder imapFolder = store.getFolder(mapFolder(folder));
                 try {
@@ -274,23 +314,25 @@ public class GmailEmailService {
         }
     }
 
-    /** Other messages with the same subject in All Mail (Gmail's own threading rule, approximately), oldest first. */
+    /** Earlier messages with the same subject in All Mail (Gmail's own threading rule, approximately), oldest first. Newer ones are excluded. */
     public List<EmailDto> getThread(String mailboxConfigId, String messageId) {
         MailboxConfig config = configService.findOrThrow(mailboxConfigId);
         try {
             return withStore(config, store -> {
                 Folder inbox = store.getFolder("INBOX");
                 String subject, selfMessageId;
+                Date openedAt;
                 try {
                     inbox.open(Folder.READ_ONLY);
                     Message self = ((UIDFolder) inbox).getMessageByUID(Long.parseLong(messageId));
                     if (self == null) return List.<EmailDto>of();
                     subject = normalizeSubject(self.getSubject());
                     selfMessageId = headerOf(self, "Message-ID");
+                    openedAt = self.getSentDate() != null ? self.getSentDate() : self.getReceivedDate();
                 } finally {
                     if (inbox.isOpen()) inbox.close(false);
                 }
-                if (subject.isEmpty()) return List.<EmailDto>of();
+                if (subject.isEmpty() || openedAt == null) return List.<EmailDto>of();
 
                 Folder all = store.getFolder("[Gmail]/All Mail");
                 if (!all.exists()) all = store.getFolder("INBOX");
@@ -301,6 +343,8 @@ public class GmailEmailService {
                     for (Message m : found) {
                         if (!normalizeSubject(m.getSubject()).equalsIgnoreCase(subject)) continue;
                         if (selfMessageId != null && selfMessageId.equals(headerOf(m, "Message-ID"))) continue;
+                        Date sent = m.getSentDate();
+                        if (sent == null || !sent.before(openedAt)) continue; // only earlier messages
                         matches.add(m);
                     }
                     matches.sort(Comparator.comparing((Message m) -> {

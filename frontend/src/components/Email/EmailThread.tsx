@@ -62,7 +62,7 @@ export default function EmailThread({ mailboxConfigId, emailId }: { mailboxConfi
     <div className="mt-6">
       <div className="flex items-center gap-2 mb-3 text-xs text-slate-500">
         <MessagesSquare size={13} />
-        <span>Other messages in this conversation ({thread.length})</span>
+        <span>Earlier messages in this conversation ({thread.length})</span>
       </div>
       <div className="space-y-2">
         {thread.map(m => <ThreadItem key={m.id} email={m} />)}

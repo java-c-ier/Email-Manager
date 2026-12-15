@@ -102,20 +102,34 @@ public class MailboxEmailService {
         }
     }
 
-    public PagedResponse<EmailDto> listEmails(String mailboxConfigId, String folder, String nextLink, int size) {
+    /** Builds a KQL subject query, e.g. "foo bar" -> subject:foo subject:bar. Returns null if nothing searchable. */
+    private static String subjectSearchParam(String search) {
+        if (search == null) return null;
+        String terms = java.util.Arrays.stream(search.split("\\s+"))
+            .map(w -> w.replaceAll("[\"\\\\():]", ""))
+            .filter(w -> !w.isEmpty())
+            .map(w -> "subject:" + w)
+            .collect(java.util.stream.Collectors.joining(" "));
+        if (terms.isEmpty()) return null;
+        return URLEncoder.encode("\"" + terms + "\"", StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    public PagedResponse<EmailDto> listEmails(String mailboxConfigId, String folder, String nextLink, int size, String search) {
         MailboxConfig config = configService.findOrThrow(mailboxConfigId);
         int top = (size > 0) ? size : pageSize;
 
         String url;
         boolean isFirstPage = (nextLink == null || nextLink.isBlank());
+        String searchParam = subjectSearchParam(search);
 
         if (isFirstPage) {
+            // $search can't be combined with $orderby; Graph returns search hits newest-first.
             url = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail()
                 + "/mailFolders/" + folder
                 + "/messages?$top=" + top
                 + "&$count=true"
                 + "&$select=id,subject,bodyPreview,isRead,receivedDateTime,sentDateTime,sender,toRecipients,hasAttachments,importance,webLink"
-                + "&$orderby=receivedDateTime%20desc";
+                + (searchParam != null ? "&$search=" + searchParam : "&$orderby=receivedDateTime%20desc");
         } else {
             url = nextLink;
         }
@@ -128,7 +142,7 @@ public class MailboxEmailService {
         String next = extractNextLink(response);
         Long totalCount = isFirstPage ? extractTotalCount(response) : null;
         Long unreadCount = null;
-        if (isFirstPage) {
+        if (isFirstPage && searchParam == null) {
             try {
                 String folderUrl = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail()
                     + "/mailFolders/" + folder + "?$select=unreadItemCount";
@@ -187,14 +201,15 @@ public class MailboxEmailService {
         return list;
     }
 
-    /** Other messages in the same conversation (all folders), oldest first. The opened message is excluded. */
+    /** Earlier messages in the same conversation (all folders), oldest first. The opened message and anything newer are excluded. */
     public List<EmailDto> getThread(String mailboxConfigId, String messageId) {
         MailboxConfig config = configService.findOrThrow(mailboxConfigId);
         String base = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail() + "/messages";
 
-        JsonNode self = graphGetAutoRefresh(base + "/" + messageId + "?$select=conversationId", mailboxConfigId, null);
+        JsonNode self = graphGetAutoRefresh(base + "/" + messageId + "?$select=conversationId,receivedDateTime", mailboxConfigId, null);
         String conversationId = text(self, "conversationId");
-        if (conversationId == null) return List.of();
+        String openedAt = text(self, "receivedDateTime");
+        if (conversationId == null || openedAt == null) return List.of();
 
         // $orderby can't be combined with a conversationId filter (InefficientFilter), so sort below.
         String filter = URLEncoder.encode("conversationId eq '" + conversationId.replace("'", "''") + "'", StandardCharsets.UTF_8)
@@ -202,7 +217,8 @@ public class MailboxEmailService {
         String url = base + "?$filter=" + filter + "&$top=50"
             + "&$select=id,subject,bodyPreview,body,isRead,receivedDateTime,sentDateTime,sender,toRecipients,ccRecipients,hasAttachments,importance,webLink";
         List<EmailDto> thread = parseEmailList(graphGetAutoRefresh(url, mailboxConfigId, null).path("value"));
-        thread.removeIf(e -> messageId.equals(e.getId()));
+        // ISO-8601 UTC timestamps compare correctly as strings; drops the opened message itself and newer ones.
+        thread.removeIf(e -> e.getReceivedDateTime() == null || e.getReceivedDateTime().compareTo(openedAt) >= 0);
         thread.sort(Comparator.comparing(e -> e.getReceivedDateTime() == null ? "" : e.getReceivedDateTime()));
 
         String token = acquireToken(mailboxConfigId);
