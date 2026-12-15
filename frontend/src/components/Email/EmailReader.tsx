@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { getEmail, markUnread, deleteEmail } from '../../api/mailbox'
 import { Loader2, MailX, ExternalLink, Trash2 } from 'lucide-react'
 import { useToastStore } from '../../store/toast'
@@ -31,7 +31,6 @@ interface EmailReaderProps {
 export default function EmailReader({ mailboxConfigId, emailId, access, onStatusChange, listRefetch }: EmailReaderProps) {
   const qc = useQueryClient()
   const showToast = useToastStore((s) => s.show)
-  const openedRef = useRef<HTMLDivElement>(null)
 
   const { data: email, isLoading, error } = useQuery({
     queryKey: ['email', mailboxConfigId, emailId],
@@ -182,15 +181,9 @@ export default function EmailReader({ mailboxConfigId, emailId, access, onStatus
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-6" style={{ background: 'var(--navy-900)', overscrollBehaviorY: 'none', willChange: 'scroll-position', transform: 'translateZ(0)' }}>
-        {/* Whole chain as one thread: earlier messages first, the opened mail last */}
-        <EmailThread
-          mailboxConfigId={mailboxConfigId}
-          emailId={emailId}
-          onLoaded={() => openedRef.current?.scrollIntoView({ block: 'start' })}
-        />
-        <div ref={openedRef}>
-          <MessageCard email={email} />
-        </div>
+        {/* Whole chain in one view, newest first: the opened mail, then the earlier messages */}
+        <MessageCard email={email} />
+        <EmailThread mailboxConfigId={mailboxConfigId} emailId={emailId} />
       </div>
     </div>
   )

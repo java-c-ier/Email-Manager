@@ -29,8 +29,8 @@ export default function MessageCard({ email }: { email: Email }) {
   const Chevron = open ? ChevronDown : ChevronRight
 
   return (
-    <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--border-subtle)', background: 'var(--navy-800)' }}>
-      <div className="px-4 py-3 space-y-2 text-xs">
+    <div className="py-5 first:pt-0" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+      <div className="pb-3 space-y-2 text-xs">
         <button
           onClick={() => setOpen(o => !o)}
           className="w-full flex items-center gap-3 text-left"
@@ -71,11 +71,7 @@ export default function MessageCard({ email }: { email: Email }) {
         )}
       </div>
 
-      {open && (
-        <div className="px-4 pb-4">
-          <EmailBody email={email} />
-        </div>
-      )}
+      {open && <EmailBody email={email} />}
     </div>
   )
 }
