@@ -5,6 +5,7 @@ import type { MailboxConfig, MailboxConfigRequest, MailboxProvider } from '../..
 import { Plus, Pencil, Trash2, Loader2, X, GripVertical } from 'lucide-react'
 import CustomSelect from '../ui/CustomSelect'
 import ModalOverlay from '../ui/ModalOverlay'
+import ConfirmModal from '../ui/ConfirmModal'
 import { repeatKey } from '../../utils/input'
 import {
   DndContext,
@@ -226,6 +227,7 @@ export default function MailboxesTab() {
   const [providerTab, setProviderTab] = useState<MailboxProvider>('AZURE')
   const [modal, setModal] = useState<'create' | { edit: MailboxConfig } | null>(null)
   const [localOrder, setLocalOrder] = useState<MailboxConfig[] | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<MailboxConfig | null>(null)
 
   const { data: mailboxes = [], isLoading } = useQuery({
     queryKey: ['admin-mailboxes'],
@@ -246,12 +248,6 @@ export default function MailboxesTab() {
     },
   })
 
-  const confirmDelete = (id: string) => {
-    const mb = mailboxes.find(m => m.id === id)
-    if (window.confirm(`Permanently delete ${mb?.mailboxEmail ?? 'this mailbox'}?\n\nThis also removes its user access grants and error logs, and cannot be undone.`)) {
-      deleteMut.mutate(id)
-    }
-  }
 
   const reorderMut = useMutation({
     mutationFn: adminReorderMailboxes,
@@ -343,7 +339,7 @@ export default function MailboxesTab() {
                       mb={mb}
                       index={i}
                       onEdit={mb => setModal({ edit: mb })}
-                      onDelete={confirmDelete}
+                      onDelete={id => setPendingDelete(mailboxes.find(m => m.id === id) ?? null)}
                     />
                   ))}
                   {visible.length === 0 && (
@@ -371,6 +367,15 @@ export default function MailboxesTab() {
           isEdit={true}
           onClose={() => setModal(null)}
           onSaved={() => { setModal(null); setLocalOrder(null) }}
+        />
+      )}
+
+      {pendingDelete && (
+        <ConfirmModal
+          title="Delete mailbox permanently?"
+          message={<><span className="text-slate-200 font-medium">{pendingDelete.mailboxEmail}</span> will be removed along with its user access grants and error logs. This cannot be undone.</>}
+          onConfirm={() => deleteMut.mutateAsync(pendingDelete.id)}
+          onClose={() => setPendingDelete(null)}
         />
       )}
     </div>
