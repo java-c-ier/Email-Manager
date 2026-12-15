@@ -1,13 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { getEmail, markUnread, deleteEmail } from '../../api/mailbox'
-import { format, parseISO } from 'date-fns'
-import { Loader2, MailX, Paperclip, ExternalLink, Trash2 } from 'lucide-react'
+import { Loader2, MailX, ExternalLink, Trash2 } from 'lucide-react'
 import { useToastStore } from '../../store/toast'
 import { useAuthStore } from '../../store/auth'
-import AttachmentChip from './AttachmentChip'
-import EmailBody from './EmailBody'
 import EmailThread from './EmailThread'
+import MessageCard from './MessageCard'
 import type { Email } from '../../types'
 
 interface PagedEmailsCache {
@@ -33,6 +31,7 @@ interface EmailReaderProps {
 export default function EmailReader({ mailboxConfigId, emailId, access, onStatusChange, listRefetch }: EmailReaderProps) {
   const qc = useQueryClient()
   const showToast = useToastStore((s) => s.show)
+  const openedRef = useRef<HTMLDivElement>(null)
 
   const { data: email, isLoading, error } = useQuery({
     queryKey: ['email', mailboxConfigId, emailId],
@@ -119,12 +118,6 @@ export default function EmailReader({ mailboxConfigId, emailId, access, onStatus
 
   if (!email) return null
 
-  const date = email.receivedDateTime
-    ? format(parseISO(email.receivedDateTime), 'MMM d, yyyy · h:mm a')
-    : ''
-
-  const senderInitial = (email.sender?.name || email.sender?.address || '?')[0].toUpperCase()
-
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* Header */}
@@ -136,7 +129,7 @@ export default function EmailReader({ mailboxConfigId, emailId, access, onStatus
         }}
       >
         {/* Subject + actions */}
-        <div className="flex items-start justify-between gap-4 mb-4">
+        <div className="flex items-start justify-between gap-4">
           <h2 className="text-base font-semibold text-white leading-snug flex-1">
             {email.subject || '(no subject)'}
           </h2>
@@ -185,72 +178,19 @@ export default function EmailReader({ mailboxConfigId, emailId, access, onStatus
             )}
           </div>
         </div>
-
-        {/* Metadata */}
-        <div className="space-y-2 text-xs">
-          {/* From */}
-          <div className="flex items-center gap-3">
-            <div
-              className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0"
-              style={{ background: 'var(--accent)' }}
-            >
-              {senderInitial}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-slate-200 font-semibold">{email.sender?.name}</span>
-                <span className="text-slate-500">&lt;{email.sender?.address}&gt;</span>
-              </div>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="text-slate-600">{date}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Attachments (names only — nothing is downloaded or stored) */}
-          {email.attachments && email.attachments.length > 0 && (
-            <div className="flex items-start gap-2 pl-11">
-              <Paperclip size={12} className="text-slate-500 mt-1.5 flex-shrink-0" />
-              <div className="flex flex-wrap gap-1.5">
-                {email.attachments.map((a, i) => <AttachmentChip key={i} attachment={a} />)}
-              </div>
-            </div>
-          )}
-
-          {/* To */}
-          {email.toRecipients?.length > 0 && (
-            <div className="flex items-start gap-2 pl-11">
-              <span className="text-slate-600 w-5 flex-shrink-0">To</span>
-              <div className="flex flex-wrap gap-x-2 gap-y-1">
-                {email.toRecipients.map((r, i) => (
-                  <span key={i} className="text-slate-400">
-                    {r.name ? <>{r.name} <span className="text-slate-600">&lt;{r.address}&gt;</span></> : r.address}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* CC */}
-          {email.ccRecipients && email.ccRecipients.length > 0 && (
-            <div className="flex items-start gap-2 pl-11">
-              <span className="text-slate-600 w-5 flex-shrink-0">CC</span>
-              <div className="flex flex-wrap gap-x-2 gap-y-1">
-                {email.ccRecipients.map((r, i) => (
-                  <span key={i} className="text-slate-400">
-                    {r.name ? <>{r.name} <span className="text-slate-600">&lt;{r.address}&gt;</span></> : r.address}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
       </div>
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-6" style={{ background: 'var(--navy-900)', overscrollBehaviorY: 'none', willChange: 'scroll-position', transform: 'translateZ(0)' }}>
-        <EmailBody email={email} />
-        <EmailThread mailboxConfigId={mailboxConfigId} emailId={emailId} />
+        {/* Whole chain as one thread: earlier messages first, the opened mail last */}
+        <EmailThread
+          mailboxConfigId={mailboxConfigId}
+          emailId={emailId}
+          onLoaded={() => openedRef.current?.scrollIntoView({ block: 'start' })}
+        />
+        <div ref={openedRef}>
+          <MessageCard email={email} />
+        </div>
       </div>
     </div>
   )
