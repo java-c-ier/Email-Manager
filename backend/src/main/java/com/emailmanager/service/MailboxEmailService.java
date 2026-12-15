@@ -21,7 +21,10 @@ import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -156,12 +159,57 @@ public class MailboxEmailService {
             dto.setBodyContent(resolveInlineImages(config, token, messageId, dto.getBodyContent()));
         }
 
+        if (dto.isHasAttachments()) {
+            dto.setAttachments(fetchAttachments(config, token, messageId));
+        }
+
         if (autoMarkRead && !dto.isRead()) {
             String patchUrl = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail() + "/messages/" + messageId;
             graphPatch(patchUrl, token, "{\"isRead\":true}");
             dto.setRead(true);
         }
         return dto;
+    }
+
+    /** Attachment names/types/sizes only ($select excludes contentBytes). Inline images are skipped. */
+    private List<EmailDto.AttachmentDto> fetchAttachments(MailboxConfig config, String token, String messageId) {
+        List<EmailDto.AttachmentDto> list = new ArrayList<>();
+        String url = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail()
+            + "/messages/" + messageId + "/attachments?$select=name,contentType,size,isInline";
+        try {
+            for (JsonNode att : graphGet(url, token, null).path("value")) {
+                if (att.path("isInline").asBoolean(false)) continue;
+                list.add(new EmailDto.AttachmentDto(text(att, "name"), text(att, "contentType"), att.path("size").asLong(0)));
+            }
+        } catch (Exception e) {
+            log.warn("Could not list attachments for {}: {}", messageId, e.getMessage());
+        }
+        return list;
+    }
+
+    /** Other messages in the same conversation (all folders), oldest first. The opened message is excluded. */
+    public List<EmailDto> getThread(String mailboxConfigId, String messageId) {
+        MailboxConfig config = configService.findOrThrow(mailboxConfigId);
+        String base = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail() + "/messages";
+
+        JsonNode self = graphGetAutoRefresh(base + "/" + messageId + "?$select=conversationId", mailboxConfigId, null);
+        String conversationId = text(self, "conversationId");
+        if (conversationId == null) return List.of();
+
+        // $orderby can't be combined with a conversationId filter (InefficientFilter), so sort below.
+        String filter = URLEncoder.encode("conversationId eq '" + conversationId.replace("'", "''") + "'", StandardCharsets.UTF_8)
+            .replace("+", "%20");
+        String url = base + "?$filter=" + filter + "&$top=50"
+            + "&$select=id,subject,bodyPreview,body,isRead,receivedDateTime,sentDateTime,sender,toRecipients,ccRecipients,hasAttachments,importance,webLink";
+        List<EmailDto> thread = parseEmailList(graphGetAutoRefresh(url, mailboxConfigId, null).path("value"));
+        thread.removeIf(e -> messageId.equals(e.getId()));
+        thread.sort(Comparator.comparing(e -> e.getReceivedDateTime() == null ? "" : e.getReceivedDateTime()));
+
+        String token = acquireToken(mailboxConfigId);
+        for (EmailDto e : thread) {
+            if (e.isHasAttachments()) e.setAttachments(fetchAttachments(config, token, e.getId()));
+        }
+        return thread;
     }
 
     private String resolveInlineImages(MailboxConfig config, String token, String messageId, String html) {

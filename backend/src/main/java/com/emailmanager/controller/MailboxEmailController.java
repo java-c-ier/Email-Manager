@@ -110,6 +110,30 @@ public class MailboxEmailController {
         }
     }
 
+    @GetMapping("/{mailboxConfigId}/emails/{messageId}/thread")
+    public ApiResponse<List<EmailDto>> getThread(
+        @PathVariable String mailboxConfigId,
+        @PathVariable String messageId,
+        @AuthenticationPrincipal UserDetails principal
+    ) {
+        User user = userService.findUserByUsername(principal.getUsername());
+        if (!isAdmin(principal)) {
+            MailboxUserAccess access = userService.getAccessOrThrow(user.getId(), mailboxConfigId);
+            if (!access.isCanRead()) {
+                throw new ForbiddenException("Read permission not granted for this mailbox");
+            }
+        }
+        try {
+            List<EmailDto> result = isGmail(mailboxConfigId)
+                ? gmailEmailService.getThread(mailboxConfigId, messageId)
+                : azureEmailService.getThread(mailboxConfigId, messageId);
+            return ApiResponse.ok(result);
+        } catch (Exception ex) {
+            errorService.logAsync(mailboxConfigId, "GET_THREAD", "PROVIDER_ERROR", user.getUsername(), ex);
+            throw ex;
+        }
+    }
+
     @PatchMapping("/{mailboxConfigId}/emails/{messageId}/mark-unread")
     public ApiResponse<Void> markUnread(
         @PathVariable String mailboxConfigId,

@@ -31,7 +31,15 @@ export const getEmail = async (mailboxConfigId: string, messageId: string): Prom
   return data.data!
 }
 
-export const markRead = async (mailboxConfigId: string, messageId: string): Promise<void> => {
+export const getThread = async (mailboxConfigId: string, messageId: string): Promise<Email[]> => {
+  const { data } = await api.get<ApiResponse<Email[]>>(
+    `/mailbox/${mailboxConfigId}/emails/${messageId}/thread`
+  )
+  if (!data.success) throw new Error(data.error)
+  return data.data!
+}
+
+export const markRead =async (mailboxConfigId: string, messageId: string): Promise<void> => {
   await api.patch(`/mailbox/${mailboxConfigId}/emails/${messageId}/mark-read`)
 }
 

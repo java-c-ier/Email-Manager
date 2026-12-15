@@ -7,6 +7,7 @@ import com.emailmanager.exception.GraphApiException;
 import jakarta.annotation.PreDestroy;
 import jakarta.mail.*;
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeUtility;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -246,7 +247,93 @@ public class GmailEmailService {
         }
         dto.setToRecipients(parseRecipients(msg.getRecipients(Message.RecipientType.TO)));
         dto.setCcRecipients(parseRecipients(msg.getRecipients(Message.RecipientType.CC)));
+        List<EmailDto.AttachmentDto> attachments = new ArrayList<>();
+        collectAttachments(msg, attachments);
+        dto.setAttachments(attachments);
+        dto.setHasAttachments(!attachments.isEmpty());
         return dto;
+    }
+
+    /** Names/types/sizes only — attachment bytes are never read. Inline (cid) images are skipped. */
+    private void collectAttachments(Part part, List<EmailDto.AttachmentDto> out) throws Exception {
+        if (!part.isMimeType("multipart/*")) return;
+        Multipart mp = (Multipart) part.getContent();
+        for (int i = 0; i < mp.getCount(); i++) {
+            BodyPart bp = mp.getBodyPart(i);
+            if (bp.isMimeType("multipart/*")) {
+                collectAttachments(bp, out);
+                continue;
+            }
+            String fileName = bp.getFileName();
+            if (fileName == null) continue;
+            boolean inlineCid = !Part.ATTACHMENT.equalsIgnoreCase(bp.getDisposition())
+                && bp.getHeader("Content-ID") != null;
+            if (inlineCid) continue;
+            String type = bp.getContentType().split(";")[0].trim().toLowerCase();
+            out.add(new EmailDto.AttachmentDto(MimeUtility.decodeText(fileName), type, Math.max(bp.getSize(), 0)));
+        }
+    }
+
+    /** Other messages with the same subject in All Mail (Gmail's own threading rule, approximately), oldest first. */
+    public List<EmailDto> getThread(String mailboxConfigId, String messageId) {
+        MailboxConfig config = configService.findOrThrow(mailboxConfigId);
+        try {
+            return withStore(config, store -> {
+                Folder inbox = store.getFolder("INBOX");
+                String subject, selfMessageId;
+                try {
+                    inbox.open(Folder.READ_ONLY);
+                    Message self = ((UIDFolder) inbox).getMessageByUID(Long.parseLong(messageId));
+                    if (self == null) return List.<EmailDto>of();
+                    subject = normalizeSubject(self.getSubject());
+                    selfMessageId = headerOf(self, "Message-ID");
+                } finally {
+                    if (inbox.isOpen()) inbox.close(false);
+                }
+                if (subject.isEmpty()) return List.<EmailDto>of();
+
+                Folder all = store.getFolder("[Gmail]/All Mail");
+                if (!all.exists()) all = store.getFolder("INBOX");
+                try {
+                    all.open(Folder.READ_ONLY);
+                    Message[] found = all.search(new jakarta.mail.search.SubjectTerm(subject));
+                    List<Message> matches = new ArrayList<>();
+                    for (Message m : found) {
+                        if (!normalizeSubject(m.getSubject()).equalsIgnoreCase(subject)) continue;
+                        if (selfMessageId != null && selfMessageId.equals(headerOf(m, "Message-ID"))) continue;
+                        matches.add(m);
+                    }
+                    matches.sort(Comparator.comparing((Message m) -> {
+                        try { return m.getSentDate() != null ? m.getSentDate() : new Date(0); }
+                        catch (MessagingException e) { return new Date(0); }
+                    }));
+                    if (matches.size() > 30) matches = matches.subList(matches.size() - 30, matches.size());
+
+                    UIDFolder uidFolder = (UIDFolder) all;
+                    List<EmailDto> thread = new ArrayList<>();
+                    for (Message m : matches) {
+                        try { thread.add(toFullDto(m, uidFolder)); }
+                        catch (Exception e) { log.warn("Skip message in thread: {}", e.getMessage()); }
+                    }
+                    return thread;
+                } finally {
+                    if (all.isOpen()) all.close(false);
+                }
+            });
+        } catch (Exception e) {
+            log.error("IMAP thread failed for {}: {}", mailboxConfigId, e.getMessage(), e);
+            throw new GraphApiException("IMAP thread failed: " + e.getMessage());
+        }
+    }
+
+    private static String normalizeSubject(String subject) {
+        if (subject == null) return "";
+        return subject.replaceFirst("(?i)^\\s*((re|fwd?|aw|sv)\\s*:\\s*)+", "").replaceAll("\\s+", " ").trim();
+    }
+
+    private static String headerOf(Message m, String name) throws MessagingException {
+        String[] h = m.getHeader(name);
+        return (h != null && h.length > 0) ? h[0].trim() : null;
     }
 
     private List<EmailDto.RecipientDto> parseRecipients(Address[] addresses) {

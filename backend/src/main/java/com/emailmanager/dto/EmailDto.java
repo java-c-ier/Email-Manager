@@ -19,6 +19,23 @@ public class EmailDto {
     private boolean hasAttachments;
     private String importance;
     private String webLink;
+    private List<AttachmentDto> attachments;
+
+    /** Metadata only — attachment bytes are never read or stored. */
+    public static class AttachmentDto {
+        private String name;
+        private String contentType;
+        private long size;
+        public AttachmentDto() {}
+        public AttachmentDto(String name, String contentType, long size) {
+            this.name = name;
+            this.contentType = contentType;
+            this.size = size;
+        }
+        public String getName() { return name; }
+        public String getContentType() { return contentType; }
+        public long getSize() { return size; }
+    }
 
     public static class SenderDto {
         private String name;
@@ -67,4 +84,6 @@ public class EmailDto {
     public void setImportance(String importance) { this.importance = importance; }
     public String getWebLink() { return webLink; }
     public void setWebLink(String webLink) { this.webLink = webLink; }
+    public List<AttachmentDto> getAttachments() { return attachments; }
+    public void setAttachments(List<AttachmentDto> attachments) { this.attachments = attachments; }
 }

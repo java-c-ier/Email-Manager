@@ -62,6 +62,12 @@ export interface EmailRecipient {
   address: string
 }
 
+export interface EmailAttachment {
+  name: string
+  contentType: string
+  size: number
+}
+
 export interface Email {
   id: string
   subject: string
@@ -75,6 +81,7 @@ export interface Email {
   toRecipients: EmailRecipient[]
   ccRecipients?: EmailRecipient[]
   hasAttachments: boolean
+  attachments?: EmailAttachment[]
   importance: string
   webLink: string
 }
