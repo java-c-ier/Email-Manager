@@ -60,8 +60,17 @@ export default function AttachmentChip({ attachment, mailboxConfigId, messageId 
       disabled={downloading}
       className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs max-w-[260px] cursor-pointer transition-colors disabled:cursor-wait"
       style={{ border: '1px solid var(--border-subtle)', background: 'var(--navy-700)' }}
-      onMouseEnter={e => (e.currentTarget.style.borderColor = 'rgba(20,97,210,0.45)')}
-      onMouseLeave={e => (e.currentTarget.style.borderColor = '')}
+      onMouseEnter={e => {
+        e.currentTarget.style.borderColor = 'rgba(20,97,210,0.8)'
+        e.currentTarget.style.background = 'rgba(20,97,210,0.16)'
+        e.currentTarget.style.boxShadow = '0 0 0 2px rgba(20,97,210,0.18), 0 2px 10px rgba(20,97,210,0.25)'
+      }}
+      onMouseLeave={e => {
+        // restore the base values explicitly — clearing them would also wipe the inline base style above
+        e.currentTarget.style.borderColor = 'var(--border-subtle)'
+        e.currentTarget.style.background = 'var(--navy-700)'
+        e.currentTarget.style.boxShadow = 'none'
+      }}
       title={`Download ${attachment.name}${size ? ` (${size})` : ''}`}
     >
       {downloading
