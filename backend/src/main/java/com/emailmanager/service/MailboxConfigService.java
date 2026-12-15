@@ -7,6 +7,8 @@ import com.emailmanager.entity.MailboxProvider;
 import com.emailmanager.exception.AppException;
 import com.emailmanager.exception.NotFoundException;
 import com.emailmanager.repository.MailboxConfigRepository;
+import com.emailmanager.repository.MailboxErrorLogRepository;
+import com.emailmanager.repository.MailboxUserAccessRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,13 +21,19 @@ import java.util.stream.Collectors;
 public class MailboxConfigService {
 
     private final MailboxConfigRepository repo;
+    private final MailboxUserAccessRepository accessRepo;
+    private final MailboxErrorLogRepository errorLogRepo;
     private final String tokenUrlTemplate;
 
     public MailboxConfigService(
         MailboxConfigRepository repo,
+        MailboxUserAccessRepository accessRepo,
+        MailboxErrorLogRepository errorLogRepo,
         @Value("${app.graph.token-url-template}") String tokenUrlTemplate
     ) {
         this.repo = repo;
+        this.accessRepo = accessRepo;
+        this.errorLogRepo = errorLogRepo;
         this.tokenUrlTemplate = tokenUrlTemplate;
     }
 
@@ -90,6 +98,9 @@ public class MailboxConfigService {
         config.setProvider(provider);
         config.setConfigName(deriveConfigName(req.getMailboxEmail()));
         config.setMailboxEmail(req.getMailboxEmail());
+        if ("ACTIVE".equals(req.getStatus()) || "INACTIVE".equals(req.getStatus())) {
+            config.setStatus(req.getStatus());
+        }
 
         if (req.getClientSecret() != null && !req.getClientSecret().isBlank()) {
             config.setClientSecret(req.getClientSecret());
@@ -109,11 +120,13 @@ public class MailboxConfigService {
         return toDto(repo.save(config));
     }
 
+    /** Permanently removes the mailbox and the access grants / error logs that reference it. */
     @Transactional
     public void delete(String id) {
         MailboxConfig config = findOrThrow(id);
-        config.setStatus("DELETED");
-        repo.save(config);
+        accessRepo.deleteAllByMailboxId(id);
+        errorLogRepo.deleteAllByMailboxId(id);
+        repo.delete(config);
     }
 
     public MailboxConfig findOrThrow(String id) {

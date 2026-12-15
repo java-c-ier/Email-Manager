@@ -24,4 +24,8 @@ public interface MailboxUserAccessRepository extends JpaRepository<MailboxUserAc
     @Modifying
     @Query("DELETE FROM MailboxUserAccess a WHERE a.user.id = :userId")
     void deleteAllByUserId(@Param("userId") String userId);
+
+    @Modifying
+    @Query("DELETE FROM MailboxUserAccess a WHERE a.mailboxConfig.id = :mailboxId")
+    void deleteAllByMailboxId(@Param("mailboxId") String mailboxId);
 }

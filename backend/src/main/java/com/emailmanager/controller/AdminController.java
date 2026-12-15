@@ -1,6 +1,7 @@
 package com.emailmanager.controller;
 
 import com.emailmanager.dto.*;
+import com.emailmanager.service.GmailEmailService;
 import com.emailmanager.service.MailboxConfigService;
 import com.emailmanager.service.MailboxErrorService;
 import com.emailmanager.service.UserService;
@@ -20,9 +21,11 @@ public class AdminController {
     private final MailboxConfigService mailboxConfigService;
     private final UserService userService;
     private final MailboxErrorService errorService;
+    private final GmailEmailService gmailEmailService;
 
     public AdminController(MailboxConfigService mailboxConfigService, UserService userService,
-                           MailboxErrorService errorService) {
+                           MailboxErrorService errorService, GmailEmailService gmailEmailService) {
+        this.gmailEmailService = gmailEmailService;
         this.mailboxConfigService = mailboxConfigService;
         this.userService = userService;
         this.errorService = errorService;
@@ -55,6 +58,7 @@ public class AdminController {
     @DeleteMapping("/mailboxes/{id}")
     public ApiResponse<Void> deleteMailbox(@PathVariable String id) {
         mailboxConfigService.delete(id);
+        gmailEmailService.closeStore(id);
         return ApiResponse.ok(null);
     }
 

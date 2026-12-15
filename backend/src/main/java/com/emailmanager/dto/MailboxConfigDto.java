@@ -29,7 +29,10 @@ public class MailboxConfigDto {
         @NotBlank private String clientSecret; // App Password for Gmail; Client Secret for Azure
         // Azure only
         private String tenantId;
+        private String status;         // ACTIVE | INACTIVE (edit only)
 
+        public String getStatus() { return status; }
+        public void setStatus(String status) { this.status = status; }
         public String getProvider() { return provider; }
         public void setProvider(String provider) { this.provider = provider; }
         public String getMailboxEmail() { return mailboxEmail; }

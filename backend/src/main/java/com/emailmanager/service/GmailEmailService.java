@@ -83,6 +83,12 @@ public class GmailEmailService {
         T run(Store store) throws Exception;
     }
 
+    /** Drop the cached IMAP connection for a mailbox (e.g. after it is deleted). */
+    public void closeStore(String mailboxConfigId) {
+        Store s = storeCache.remove(mailboxConfigId);
+        if (s != null) { try { s.close(); } catch (Exception ignored) {} }
+    }
+
     @PreDestroy
     public void closeAll() {
         storeCache.values().forEach(s -> { try { s.close(); } catch (Exception ignored) {} });

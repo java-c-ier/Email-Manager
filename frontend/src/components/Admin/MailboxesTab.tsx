@@ -240,8 +240,18 @@ export default function MailboxesTab() {
 
   const deleteMut = useMutation({
     mutationFn: adminDeleteMailbox,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-mailboxes'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-mailboxes'] })
+      qc.invalidateQueries({ queryKey: ['accessible-mailboxes'] })
+    },
   })
+
+  const confirmDelete = (id: string) => {
+    const mb = mailboxes.find(m => m.id === id)
+    if (window.confirm(`Permanently delete ${mb?.mailboxEmail ?? 'this mailbox'}?\n\nThis also removes its user access grants and error logs, and cannot be undone.`)) {
+      deleteMut.mutate(id)
+    }
+  }
 
   const reorderMut = useMutation({
     mutationFn: adminReorderMailboxes,
@@ -333,7 +343,7 @@ export default function MailboxesTab() {
                       mb={mb}
                       index={i}
                       onEdit={mb => setModal({ edit: mb })}
-                      onDelete={id => deleteMut.mutate(id)}
+                      onDelete={confirmDelete}
                     />
                   ))}
                   {visible.length === 0 && (
