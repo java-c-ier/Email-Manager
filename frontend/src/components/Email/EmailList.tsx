@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { listEmails } from '../../api/mailbox'
 import EmailItem from './EmailItem'
+import CustomSelect from '../ui/CustomSelect'
 import type { Email } from '../../types'
 import { Loader2, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, Search, X, CalendarRange } from 'lucide-react'
 import { useToastStore } from '../../store/toast'
@@ -111,6 +112,13 @@ function PageSizeDropdown({ value, onChange }: { value: number; onChange: (n: nu
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+const HOUR_OPTIONS = [
+  { value: '', label: 'Hr' },
+  ...Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
+]
+const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, i) => ({ value: String(i), label: pad(i) }))
+const PERIOD_OPTIONS = [{ value: 'AM', label: 'AM' }, { value: 'PM', label: 'PM' }]
+
 /**
  * 12-hour time picker; the value stays 24-hour "HH:mm" ('' = not set).
  * The native time input can't be used: it follows the browser's 12/24-hour setting.
@@ -123,26 +131,28 @@ function TimeSelect({ label, value, onChange }: { label: string; value: string; 
   // Picking any part first fills in the others (12:00 AM)
   const set = (nextHour: number, nextMinute: number, nextPeriod: string) =>
     onChange(`${pad((nextHour % 12) + (nextPeriod === 'PM' ? 12 : 0))}:${pad(nextMinute)}`)
-  const className = 'flex-1 min-w-0 px-1 py-1 rounded-lg text-[11px] outline-none'
-  const style = { background: 'var(--navy-700)', color: 'var(--text-primary)', border: '1px solid var(--border-accent)' }
 
   return (
-    <div className="flex flex-1 gap-1">
-      <select aria-label={`${label} hour`} className={className} style={style} value={hour}
-        onChange={e => e.target.value ? set(Number(e.target.value), minute || 0, period) : onChange('')}>
-        <option value="">Hour</option>
-        {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-      </select>
-      <select aria-label={`${label} minute`} className={className} style={style} value={minute}
-        onChange={e => set(hour || 12, Number(e.target.value), period)}>
-        {!value && <option value="">Min</option>}
-        {Array.from({ length: 60 }, (_, i) => <option key={i} value={i}>{pad(i)}</option>)}
-      </select>
-      <select aria-label={`${label} AM or PM`} className={className} style={style} value={period}
-        onChange={e => set(hour || 12, minute || 0, e.target.value)}>
-        <option>AM</option>
-        <option>PM</option>
-      </select>
+    <div className="flex flex-1 gap-1" role="group" aria-label={`${label} time`}>
+      <CustomSelect
+        className="flex-1 min-w-0"
+        value={String(hour)}
+        options={HOUR_OPTIONS}
+        onChange={v => v ? set(Number(v), Number(minute), period) : onChange('')}
+      />
+      <CustomSelect
+        className="flex-1 min-w-0"
+        value={String(minute)}
+        placeholder="Min"
+        options={MINUTE_OPTIONS}
+        onChange={v => set(Number(hour) || 12, Number(v), period)}
+      />
+      <CustomSelect
+        className="flex-1 min-w-0"
+        value={period}
+        options={PERIOD_OPTIONS}
+        onChange={v => set(Number(hour) || 12, Number(minute), v)}
+      />
     </div>
   )
 }
