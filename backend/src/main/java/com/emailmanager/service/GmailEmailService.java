@@ -7,6 +7,7 @@ import com.emailmanager.exception.GraphApiException;
 import jakarta.annotation.PreDestroy;
 import jakarta.mail.*;
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeUtility;
 import jakarta.mail.search.AndTerm;
 import jakarta.mail.search.ComparisonTerm;
@@ -14,6 +15,7 @@ import jakarta.mail.search.FlagTerm;
 import jakarta.mail.search.SearchTerm;
 import jakarta.mail.search.SentDateTerm;
 import jakarta.mail.search.SubjectTerm;
+import org.eclipse.angus.mail.imap.IMAPMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -347,11 +349,12 @@ public class GmailEmailService {
 
     private EmailDto toFullDto(Message msg, UIDFolder uidFolder) throws Exception {
         EmailDto dto = toListDto(msg, uidFolder);
-        String[] body = extractBody(msg);
+        Message content = readableContent(msg);
+        String[] body = extractBody(content);
         dto.setBodyContent(body[0]);
         dto.setBodyContentType("html".equals(body[1]) ? "html" : "text");
         if ("html".equals(body[1]) && body[0] != null && body[0].contains("cid:")) {
-            dto.setBodyContent(resolveInlineImages(msg, body[0]));
+            dto.setBodyContent(resolveInlineImages(content, body[0]));
         }
         dto.setToRecipients(parseRecipients(msg.getRecipients(Message.RecipientType.TO)));
         dto.setCcRecipients(parseRecipients(msg.getRecipients(Message.RecipientType.CC)));
@@ -359,7 +362,7 @@ public class GmailEmailService {
         // attachment parts, which downloadAttachment() resolves the same way.
         String folderKey = folderKeyOf(uidFolder);
         List<EmailDto.AttachmentDto> attachments = new ArrayList<>();
-        List<BodyPart> parts = attachmentParts(msg);
+        List<BodyPart> parts = attachmentParts(content);
         for (int i = 0; i < parts.size(); i++) {
             BodyPart bp = parts.get(i);
             String type = bp.getContentType().split(";")[0].trim().toLowerCase();
@@ -369,6 +372,22 @@ public class GmailEmailService {
         dto.setAttachments(attachments);
         dto.setHasAttachments(!attachments.isEmpty());
         return dto;
+    }
+
+    /**
+     * For some mails Gmail returns a BODYSTRUCTURE that can't be parsed ("Unable to load BODYSTRUCTURE").
+     * Those are downloaded whole and parsed here instead.
+     */
+    static Message readableContent(Message msg) throws MessagingException {
+        try {
+            msg.getContentType(); // loads BODYSTRUCTURE
+            return msg;
+        } catch (MessagingException e) {
+            log.warn("Reading raw message instead: {}", e.getMessage());
+            // peek: downloading must not mark the mail as read
+            if (msg instanceof IMAPMessage imap) imap.setPeek(true);
+            return new MimeMessage((MimeMessage) msg);
+        }
     }
 
     private static String folderKeyOf(UIDFolder uidFolder) {
@@ -415,7 +434,7 @@ public class GmailEmailService {
                     folder.open(Folder.READ_ONLY);
                     Message msg = ((UIDFolder) folder).getMessageByUID(Long.parseLong(messageId));
                     if (msg == null) throw new GraphApiException("Message not found: " + messageId);
-                    List<BodyPart> parts = attachmentParts(msg);
+                    List<BodyPart> parts = attachmentParts(readableContent(msg));
                     if (index >= parts.size()) throw new GraphApiException("Attachment not found");
                     BodyPart bp = parts.get(index);
                     String type = bp.getContentType().split(";")[0].trim().toLowerCase();

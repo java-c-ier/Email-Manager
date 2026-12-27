@@ -9,6 +9,9 @@ import EmailReader from '../components/Email/EmailReader'
 import type { Email, MailboxProvider } from '../types'
 import { Mail } from 'lucide-react'
 
+/** Remembers the open mailbox across page refreshes. */
+const LAST_MAILBOX_KEY = 'em-last-mailbox'
+
 export default function InboxPage() {
   const navigate = useNavigate()
 
@@ -29,16 +32,24 @@ export default function InboxPage() {
     return mailboxes.filter(mb => (mb.provider ?? 'AZURE') === provider)[0] ?? null
   }, [mailboxes])
 
-  // Auto-select first mailbox — wait for fresh server data (not stale cache)
-  // initialized ref resets on each page mount so returning to inbox always picks the current first
+  // Reopen the last mailbox, else the first one — wait for fresh server data (not stale cache)
   const initialized = useRef(false)
   useEffect(() => {
     if (mailboxes.length > 0 && !mailboxesFetching && !initialized.current) {
       initialized.current = true
-      const first = firstOfProvider(providerFilter)
-      if (first) setSelectedMailboxId(first.id)
+      // A saved mailbox that was deleted or is no longer accessible falls back to the first one
+      const lastId = localStorage.getItem(LAST_MAILBOX_KEY)
+      const mailbox = mailboxes.find(mb => mb.id === lastId) ?? firstOfProvider(providerFilter)
+      if (mailbox) {
+        setProviderFilter(mailbox.provider ?? 'AZURE')
+        setSelectedMailboxId(mailbox.id)
+      }
     }
   }, [mailboxes, mailboxesFetching])
+
+  useEffect(() => {
+    if (selectedMailboxId) localStorage.setItem(LAST_MAILBOX_KEY, selectedMailboxId)
+  }, [selectedMailboxId])
 
   const handleProviderFilterChange = (f: MailboxProvider) => {
     setProviderFilter(f)
