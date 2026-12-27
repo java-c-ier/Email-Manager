@@ -128,6 +128,22 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
   const [search, setSearch] = useState('') // committed query, sent to the server
   const [range, setRange] = useState(EMPTY_RANGE)
   const [showRange, setShowRange] = useState(false)
+  const rangeRef = useRef<HTMLDivElement>(null)
+
+  // The date popup closes on an outside click or Escape; the chosen dates stay applied.
+  useEffect(() => {
+    if (!showRange) return
+    const onMouseDown = (e: MouseEvent) => {
+      if (rangeRef.current && !rangeRef.current.contains(e.target as Node)) setShowRange(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowRange(false) }
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [showRange])
   // Time is optional: "from" defaults to the start of the day, "to" to the end of it.
   const fromAt = toDate(range.fromDate, range.fromTime || '00:00')
   const toAt = toDate(range.toDate, range.toTime ? `${range.toTime}:59.999` : '23:59:59.999')
@@ -258,7 +274,7 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div ref={rangeRef} className="relative flex items-center gap-1.5">
         <div className="relative flex-1">
           <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
           <input
@@ -293,13 +309,15 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
           >
             <CalendarRange size={14} />
           </button>
-        </div>
 
         {showRange && (
-          <div className="space-y-1.5">
+          <div
+            className="absolute left-0 right-0 top-full mt-1 z-40 p-2 rounded-xl space-y-1.5"
+            style={{ background: 'var(--navy-800)', border: '1px solid var(--border-accent)', boxShadow: '0 12px 32px rgba(0,0,0,0.35)' }}
+          >
             {(['from', 'to'] as const).map(end => (
               <div key={end} className="flex items-center gap-1">
-                <span className="w-8 text-[11px] text-slate-500 capitalize">{end}</span>
+                <span className="w-7 text-[11px] text-slate-500 capitalize">{end}</span>
                 {(['Date', 'Time'] as const).map(part => (
                   <input
                     key={part}
@@ -307,7 +325,7 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
                     value={range[`${end}${part}`]}
                     onChange={e => updateRange({ ...range, [`${end}${part}`]: e.target.value })}
                     aria-label={`${end} ${part.toLowerCase()}`}
-                    className={`${part === 'Date' ? 'flex-1' : 'w-24'} min-w-0 px-1.5 py-1 rounded-lg text-[11px] outline-none`}
+                    className={`${part === 'Date' ? 'flex-1' : 'w-[88px]'} min-w-0 px-1.5 py-1 rounded-lg text-[11px] outline-none`}
                     style={{ background: 'var(--navy-700)', color: 'var(--text-primary)', border: '1px solid var(--border-accent)' }}
                   />
                 ))}
@@ -321,6 +339,7 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
             </div>
           </div>
         )}
+        </div>
 
         <div className="flex items-center justify-between gap-2">
           <PageSizeDropdown value={pageSize} onChange={handleSizeChange} />
@@ -367,7 +386,7 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
 
       {/* Footer */}
       {(totalCount != null || searching) && (
-        <div className="px-3 py-2 flex-shrink-0 space-y-1.5" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+        <div className="px-3 py-1.5 flex-shrink-0 space-y-1" style={{ borderTop: '1px solid var(--border-subtle)' }}>
           {searching && data && (
             <p className="text-[11px] text-slate-500 text-center">
               <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{data.totalCount ?? data.items.length}</span> matching mails
@@ -383,14 +402,14 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
                   key={value}
                   onClick={() => updateStatus(value)}
                   aria-pressed={active}
-                  className="rounded-lg py-1.5 flex flex-col items-center"
+                  className="rounded-md py-0.5 flex flex-col items-center leading-tight"
                   style={{
                     background: active ? 'rgba(20,97,210,0.14)' : 'var(--navy-700)',
                     border: active ? '1px solid var(--accent)' : '1px solid var(--border-accent)',
                   }}
                 >
-                  <span className="text-[10px]" style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }}>{label}</span>
-                  <span className="text-xs font-semibold" style={{ color: active ? 'var(--accent)' : 'var(--text-primary)' }}>{count}</span>
+                  <span className="text-[9px]" style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }}>{label}</span>
+                  <span className="text-[11px] font-semibold" style={{ color: active ? 'var(--accent)' : 'var(--text-primary)' }}>{count}</span>
                 </button>
               )
             })}

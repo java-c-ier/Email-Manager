@@ -23,7 +23,7 @@ function avatarColor(str: string) {
 
 export default function EmailItem({ email, selected, onSelect }: EmailItemProps) {
   const date = email.receivedDateTime
-    ? format(parseISO(email.receivedDateTime), 'MMM d')
+    ? format(parseISO(email.receivedDateTime), 'MMM d, h:mm a')
     : ''
   const senderKey = email.sender?.name || email.sender?.address || '?'
   const color = avatarColor(senderKey)
@@ -61,7 +61,7 @@ export default function EmailItem({ email, selected, onSelect }: EmailItemProps)
           {/* Sender + date row */}
           <div className="flex items-center justify-between mb-0.5">
             <span className={clsx(
-              'text-xs truncate max-w-[150px]',
+              'text-xs truncate min-w-0',
               email.isRead ? 'text-slate-300 font-normal' : 'text-white font-semibold'
             )}>
               {email.sender?.name || email.sender?.address || 'Unknown'}
