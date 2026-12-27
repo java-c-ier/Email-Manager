@@ -39,8 +39,8 @@
 }
 
 /* Native date/time pickers follow the app theme */
-input[type="date"], input[type="time"] { color-scheme: dark; }
-[data-theme="light"] input[type="date"], [data-theme="light"] input[type="time"] { color-scheme: light; }
+input[type="date"], select { color-scheme: dark; }
+[data-theme="light"] input[type="date"], [data-theme="light"] select { color-scheme: light; }
 
 /* ── Light theme overrides ── */
 [data-theme="light"] {

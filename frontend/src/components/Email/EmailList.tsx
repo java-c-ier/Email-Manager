@@ -109,6 +109,44 @@ function PageSizeDropdown({ value, onChange }: { value: number; onChange: (n: nu
   )
 }
 
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/**
+ * 12-hour time picker; the value stays 24-hour "HH:mm" ('' = not set).
+ * The native time input can't be used: it follows the browser's 12/24-hour setting.
+ */
+function TimeSelect({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const [h, m] = value ? value.split(':').map(Number) : []
+  const hour = value ? h % 12 || 12 : ''
+  const minute = value ? m : ''
+  const period = value && h >= 12 ? 'PM' : 'AM'
+  // Picking any part first fills in the others (12:00 AM)
+  const set = (nextHour: number, nextMinute: number, nextPeriod: string) =>
+    onChange(`${pad((nextHour % 12) + (nextPeriod === 'PM' ? 12 : 0))}:${pad(nextMinute)}`)
+  const className = 'flex-1 min-w-0 px-1 py-1 rounded-lg text-[11px] outline-none'
+  const style = { background: 'var(--navy-700)', color: 'var(--text-primary)', border: '1px solid var(--border-accent)' }
+
+  return (
+    <div className="flex flex-1 gap-1">
+      <select aria-label={`${label} hour`} className={className} style={style} value={hour}
+        onChange={e => e.target.value ? set(Number(e.target.value), minute || 0, period) : onChange('')}>
+        <option value="">Hour</option>
+        {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+      </select>
+      <select aria-label={`${label} minute`} className={className} style={style} value={minute}
+        onChange={e => set(hour || 12, Number(e.target.value), period)}>
+        {!value && <option value="">Min</option>}
+        {Array.from({ length: 60 }, (_, i) => <option key={i} value={i}>{pad(i)}</option>)}
+      </select>
+      <select aria-label={`${label} AM or PM`} className={className} style={style} value={period}
+        onChange={e => set(hour || 12, minute || 0, e.target.value)}>
+        <option>AM</option>
+        <option>PM</option>
+      </select>
+    </div>
+  )
+}
+
 interface EmailListProps {
   mailboxConfigId: string
   selectedEmailId: string | null
@@ -310,25 +348,30 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
             <CalendarRange size={14} />
           </button>
 
-        {showRange && (
+          {/* Stays mounted so it can animate closed; `invisible` also takes it out of the tab order */}
           <div
-            className="absolute left-0 right-0 top-full mt-1 z-40 p-2 rounded-xl space-y-1.5"
+            className={`absolute left-0 right-0 top-full mt-1 z-40 p-2 rounded-xl space-y-1.5 origin-top-right transition-all duration-200 ease-out motion-reduce:transition-none ${
+              showRange ? 'visible opacity-100 translate-y-0 scale-100' : 'invisible opacity-0 -translate-y-2 scale-95'
+            }`}
             style={{ background: 'var(--navy-800)', border: '1px solid var(--border-accent)', boxShadow: '0 12px 32px rgba(0,0,0,0.35)' }}
           >
             {(['from', 'to'] as const).map(end => (
-              <div key={end} className="flex items-center gap-1">
-                <span className="w-7 text-[11px] text-slate-500 capitalize">{end}</span>
-                {(['Date', 'Time'] as const).map(part => (
+              <div key={end} className="space-y-1">
+                <div className="flex items-center gap-1">
+                  <span className="w-7 text-[11px] text-slate-500 capitalize">{end}</span>
                   <input
-                    key={part}
-                    type={part === 'Date' ? 'date' : 'time'}
-                    value={range[`${end}${part}`]}
-                    onChange={e => updateRange({ ...range, [`${end}${part}`]: e.target.value })}
-                    aria-label={`${end} ${part.toLowerCase()}`}
-                    className={`${part === 'Date' ? 'flex-1' : 'w-[88px]'} min-w-0 px-1.5 py-1 rounded-lg text-[11px] outline-none`}
+                    type="date"
+                    value={range[`${end}Date`]}
+                    onChange={e => updateRange({ ...range, [`${end}Date`]: e.target.value })}
+                    aria-label={`${end} date`}
+                    className="flex-1 min-w-0 px-1.5 py-1 rounded-lg text-[11px] outline-none"
                     style={{ background: 'var(--navy-700)', color: 'var(--text-primary)', border: '1px solid var(--border-accent)' }}
                   />
-                ))}
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="w-7" />
+                  <TimeSelect label={end} value={range[`${end}Time`]} onChange={v => updateRange({ ...range, [`${end}Time`]: v })} />
+                </div>
               </div>
             ))}
             <div className="flex items-center justify-between min-h-[16px]">
@@ -338,7 +381,6 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
               </button>
             </div>
           </div>
-        )}
         </div>
 
         <div className="flex items-center justify-between gap-2">
