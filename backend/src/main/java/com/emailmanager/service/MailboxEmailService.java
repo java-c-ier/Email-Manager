@@ -24,6 +24,7 @@ import org.springframework.web.client.RestTemplate;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -147,13 +148,33 @@ public class MailboxEmailService {
         return URLEncoder.encode("\"" + terms + "\"", StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    public PagedResponse<EmailDto> listEmails(String mailboxConfigId, String folder, String nextLink, int size, String search) {
+    /**
+     * $filter for a received date range, read state and subject words (any of them may be null).
+     * Graph requires the $orderby property (receivedDateTime) to come first.
+     */
+    private static String messageFilter(Instant from, Instant to, Boolean read, String search) {
+        List<String> clauses = new ArrayList<>();
+        if (from != null) clauses.add("receivedDateTime ge " + from);
+        if (to != null) clauses.add("receivedDateTime le " + to);
+        if (clauses.isEmpty()) clauses.add("receivedDateTime ge 1900-01-01T00:00:00Z");
+        if (read != null) clauses.add("isRead eq " + read);
+        if (search != null) {
+            for (String word : search.trim().split("\\s+")) {
+                if (!word.isEmpty()) clauses.add("contains(subject,'" + word.replace("'", "''") + "')");
+            }
+        }
+        return URLEncoder.encode(String.join(" and ", clauses), StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    public PagedResponse<EmailDto> listEmails(String mailboxConfigId, String folder, String nextLink, int size, String search, Instant from, Instant to, Boolean read) {
         MailboxConfig config = configService.findOrThrow(mailboxConfigId);
         int top = (size > 0) ? size : pageSize;
 
         String url;
         boolean isFirstPage = (nextLink == null || nextLink.isBlank());
-        String searchParam = subjectSearchParam(search);
+        // $search can't be combined with $filter, so with a date or read filter the subject words go into the filter.
+        boolean filtered = from != null || to != null || read != null;
+        String searchParam = filtered ? null : subjectSearchParam(search);
 
         if (isFirstPage) {
             // $search can't be combined with $orderby; Graph returns search hits newest-first.
@@ -162,7 +183,8 @@ public class MailboxEmailService {
                 + "/messages?$top=" + top
                 + "&$count=true"
                 + "&$select=id,subject,bodyPreview,isRead,receivedDateTime,sentDateTime,sender,toRecipients,hasAttachments,importance,webLink"
-                + (searchParam != null ? "&$search=" + searchParam : "&$orderby=receivedDateTime%20desc");
+                + (searchParam != null ? "&$search=" + searchParam : "&$orderby=receivedDateTime%20desc")
+                + (filtered ? "&$filter=" + messageFilter(from, to, read, search) : "");
         } else {
             url = nextLink;
         }
@@ -172,7 +194,7 @@ public class MailboxEmailService {
 
         // Unread count is a separate Graph call — run it alongside the message list instead of after it.
         CompletableFuture<Long> unreadFuture = null;
-        if (isFirstPage && searchParam == null) {
+        if (isFirstPage && searchParam == null && !filtered) {
             String folderUrl = config.getGraphBaseUrl() + "/users/" + config.getMailboxEmail()
                 + "/mailFolders/" + folder + "?$select=unreadItemCount";
             unreadFuture = CompletableFuture.supplyAsync(() -> {

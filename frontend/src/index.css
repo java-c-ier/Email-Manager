@@ -38,6 +38,10 @@
   --surface-hover: rgba(20,97,210,0.06);
 }
 
+/* Native date/time pickers follow the app theme */
+input[type="date"], input[type="time"] { color-scheme: dark; }
+[data-theme="light"] input[type="date"], [data-theme="light"] input[type="time"] { color-scheme: light; }
+
 /* ── Light theme overrides ── */
 [data-theme="light"] {
   --badge-blue:  #0369a1;

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { listEmails } from '../../api/mailbox'
 import EmailItem from './EmailItem'
 import type { Email } from '../../types'
-import { Loader2, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, Search, X } from 'lucide-react'
+import { Loader2, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, Search, X, CalendarRange } from 'lucide-react'
 import { useToastStore } from '../../store/toast'
 import { useAuthStore } from '../../store/auth'
 
@@ -12,6 +12,21 @@ function isCredentialError(msg: string) {
 }
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
+
+const STATUS_BOXES = [
+  { value: 'all', label: 'Total' },
+  { value: 'unread', label: 'Unread' },
+  { value: 'read', label: 'Read' },
+] as const
+
+type Status = (typeof STATUS_BOXES)[number]['value']
+
+const EMPTY_RANGE = { fromDate: '', fromTime: '', toDate: '', toTime: '' }
+
+/** Local date + time inputs -> Date. A year still being typed (e.g. 0002) counts as not set. */
+function toDate(date: string, time: string) {
+  return date >= '1970' ? new Date(`${date}T${time}`) : undefined
+}
 
 function PageSizeDropdown({ value, onChange }: { value: number; onChange: (n: number) => void }) {
   const [open, setOpen] = useState(false)
@@ -111,6 +126,18 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
   const [unreadCount, setUnreadCount] = useState<number | null>(null)
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('') // committed query, sent to the server
+  const [range, setRange] = useState(EMPTY_RANGE)
+  const [showRange, setShowRange] = useState(false)
+  // Time is optional: "from" defaults to the start of the day, "to" to the end of it.
+  const fromAt = toDate(range.fromDate, range.fromTime || '00:00')
+  const toAt = toDate(range.toDate, range.toTime ? `${range.toTime}:59.999` : '23:59:59.999')
+  const invalidRange = !!fromAt && !!toAt && fromAt > toAt
+  const from = fromAt?.toISOString()
+  const to = toAt?.toISOString()
+  const [status, setStatus] = useState<Status>('all')
+  const read = status === 'all' ? undefined : status === 'read'
+  const searching = !!(search || from || to)
+  const filtering = searching || status !== 'all'
   const currentNextLink = nextLinkStack[nextLinkStack.length - 1]
   const showToast = useToastStore((s) => s.show)
 
@@ -122,6 +149,19 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
     setSearch(q)
   }
 
+  const updateRange = (next: typeof EMPTY_RANGE) => {
+    onPageChange?.()
+    setNextLinkStack([])
+    setRange(next)
+  }
+
+  const updateStatus = (next: Status) => {
+    if (next === status) return
+    onPageChange?.()
+    setNextLinkStack([])
+    setStatus(next)
+  }
+
   // Debounce typing; Enter commits immediately.
   useEffect(() => {
     const t = setTimeout(() => commitSearch(searchInput), 400)
@@ -129,13 +169,16 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchInput])
 
-  // Search is per mailbox
-  useEffect(() => { setSearchInput(''); setSearch('') }, [mailboxConfigId])
+  // Filters and counts are per mailbox
+  useEffect(() => {
+    setSearchInput(''); setSearch(''); setRange(EMPTY_RANGE); setShowRange(false)
+    setStatus('all'); setTotalCount(null); setUnreadCount(null)
+  }, [mailboxConfigId])
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ['emails', mailboxConfigId, pageSize, currentNextLink ?? 'page1', search],
-    queryFn: () => listEmails(mailboxConfigId, 'inbox', currentNextLink, pageSize, search || undefined),
-    enabled: !!mailboxConfigId,
+    queryKey: ['emails', mailboxConfigId, pageSize, currentNextLink ?? 'page1', search, from, to, status],
+    queryFn: () => listEmails(mailboxConfigId, 'inbox', currentNextLink, pageSize, search || undefined, from, to, read),
+    enabled: !!mailboxConfigId && !invalidRange,
     staleTime: 0,
     gcTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
@@ -150,10 +193,25 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
     }
   }, [error, showToast])
 
+  // While Unread/Read is selected the list's own count is filtered, so fetch the mailbox-wide numbers separately.
+  // They are refreshed whenever the filtered count moves (e.g. an unread mail was opened).
+  const { data: counts } = useQuery({
+    queryKey: ['mailbox-counts', mailboxConfigId, data?.totalCount],
+    queryFn: () => listEmails(mailboxConfigId, 'inbox', undefined, 1),
+    enabled: status !== 'all' && data?.totalCount != null,
+    refetchOnWindowFocus: false,
+  })
+
   useEffect(() => {
+    if (filtering) return
     if (data?.totalCount != null) setTotalCount(data.totalCount)
     if (data?.unreadCount != null) setUnreadCount(data.unreadCount)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])
+  useEffect(() => {
+    if (counts?.totalCount != null) setTotalCount(counts.totalCount)
+    if (counts?.unreadCount != null) setUnreadCount(counts.unreadCount)
+  }, [counts])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { onFetchingChange?.(isFetching) }, [isFetching])
   useEffect(() => {
@@ -200,7 +258,8 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
           </button>
         </div>
 
-        <div className="relative">
+        <div className="flex items-center gap-1.5">
+        <div className="relative flex-1">
           <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
           <input
             value={searchInput}
@@ -220,6 +279,48 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
             </button>
           )}
         </div>
+          <button
+            onClick={() => setShowRange(v => !v)}
+            className="p-1.5 rounded-lg flex-shrink-0"
+            style={{
+              background: 'var(--navy-700)',
+              border: '1px solid var(--border-accent)',
+              color: from || to ? 'var(--accent)' : 'var(--text-muted)',
+            }}
+            aria-label="Filter by date and time"
+            aria-expanded={showRange}
+            title="Filter by date and time"
+          >
+            <CalendarRange size={14} />
+          </button>
+        </div>
+
+        {showRange && (
+          <div className="space-y-1.5">
+            {(['from', 'to'] as const).map(end => (
+              <div key={end} className="flex items-center gap-1">
+                <span className="w-8 text-[11px] text-slate-500 capitalize">{end}</span>
+                {(['Date', 'Time'] as const).map(part => (
+                  <input
+                    key={part}
+                    type={part === 'Date' ? 'date' : 'time'}
+                    value={range[`${end}${part}`]}
+                    onChange={e => updateRange({ ...range, [`${end}${part}`]: e.target.value })}
+                    aria-label={`${end} ${part.toLowerCase()}`}
+                    className={`${part === 'Date' ? 'flex-1' : 'w-24'} min-w-0 px-1.5 py-1 rounded-lg text-[11px] outline-none`}
+                    style={{ background: 'var(--navy-700)', color: 'var(--text-primary)', border: '1px solid var(--border-accent)' }}
+                  />
+                ))}
+              </div>
+            ))}
+            <div className="flex items-center justify-between min-h-[16px]">
+              <span className="text-[11px] text-red-400">{invalidRange && '"From" is after "To"'}</span>
+              <button onClick={() => updateRange(EMPTY_RANGE)} className="text-[11px] text-slate-500 hover:text-slate-200">
+                Clear dates
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-2">
           <PageSizeDropdown value={pageSize} onChange={handleSizeChange} />
@@ -259,45 +360,43 @@ export default function EmailList({ mailboxConfigId, selectedEmailId, onSelect, 
         {data?.items.length === 0 && !isLoading && (
           <div className="flex flex-col items-center justify-center h-32 gap-2">
             <span className="text-2xl">📭</span>
-            <p className="text-xs text-slate-600">{search ? `No subjects match "${search}"` : 'No emails'}</p>
+            <p className="text-xs text-slate-600">{searching ? 'No mails match the filter' : status !== 'all' ? `No ${status} mails` : 'No emails'}</p>
           </div>
         )}
       </div>
 
       {/* Footer */}
-      {data && data.items.length > 0 && search && (
-        <div
-          className="px-4 py-2 flex-shrink-0 flex items-center justify-center"
-          style={{ borderTop: '1px solid rgba(255,255,255,0.35)' }}
-        >
-          <span className="text-[11px] text-slate-500">
-            <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{data.totalCount ?? data.items.length}</span> matching subjects
-          </span>
+      {(totalCount != null || searching) && (
+        <div className="px-3 py-2 flex-shrink-0 space-y-1.5" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+          {searching && data && (
+            <p className="text-[11px] text-slate-500 text-center">
+              <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{data.totalCount ?? data.items.length}</span> matching mails
+            </p>
+          )}
+          <div className="grid grid-cols-3 gap-1.5">
+            {STATUS_BOXES.map(({ value, label }) => {
+              const unreads = unreadCount ?? 0
+              const count = totalCount == null ? '–' : value === 'all' ? totalCount : value === 'unread' ? unreads : totalCount - unreads
+              const active = status === value
+              return (
+                <button
+                  key={value}
+                  onClick={() => updateStatus(value)}
+                  aria-pressed={active}
+                  className="rounded-lg py-1.5 flex flex-col items-center"
+                  style={{
+                    background: active ? 'rgba(20,97,210,0.14)' : 'var(--navy-700)',
+                    border: active ? '1px solid var(--accent)' : '1px solid var(--border-accent)',
+                  }}
+                >
+                  <span className="text-[10px]" style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }}>{label}</span>
+                  <span className="text-xs font-semibold" style={{ color: active ? 'var(--accent)' : 'var(--text-primary)' }}>{count}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
       )}
-      {data && data.items.length > 0 && !search && (() => {
-        const total  = totalCount ?? data.items.length
-        const unreads = unreadCount ?? 0
-        const reads   = total - unreads
-        return (
-          <div
-            className="px-4 py-2 flex-shrink-0 flex items-center justify-center gap-3"
-            style={{ borderTop: '1px solid rgba(255,255,255,0.35)' }}
-          >
-            <span className="text-[11px] text-slate-500">
-              Total <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{total}</span>
-            </span>
-            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>·</span>
-            <span className="text-[11px]" style={{ color: 'var(--accent)' }}>
-              Unread <span className="font-semibold">{unreads}</span>
-            </span>
-            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>·</span>
-            <span className="text-[11px] text-slate-500">
-              Read <span className="font-semibold">{reads}</span>
-            </span>
-          </div>
-        )
-      })()}
     </div>
   )
 }

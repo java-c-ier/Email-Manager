@@ -8,10 +8,18 @@ import jakarta.annotation.PreDestroy;
 import jakarta.mail.*;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeUtility;
+import jakarta.mail.search.AndTerm;
+import jakarta.mail.search.ComparisonTerm;
+import jakarta.mail.search.FlagTerm;
+import jakarta.mail.search.SearchTerm;
+import jakarta.mail.search.SentDateTerm;
+import jakarta.mail.search.SubjectTerm;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -99,23 +107,25 @@ public class GmailEmailService {
 
     // ── Public API ───────────────────────────────────────────────────────────────
 
-    /** Subject search over the whole folder; nextLink is a numeric offset into the (newest-first) hits. */
-    private PagedResponse<EmailDto> searchEmails(MailboxConfig config, String folder, String search, String nextLink, int size) throws Exception {
+    /** Subject, date range and/or read state search over the whole folder; nextLink is a numeric offset into the (newest-first) hits. */
+    private PagedResponse<EmailDto> searchEmails(MailboxConfig config, String folder, String search, Instant from, Instant to, Boolean read,
+                                                 String nextLink, int size) throws Exception {
         return withStore(config, store -> {
             Folder imapFolder = store.getFolder(mapFolder(folder));
             try {
                 imapFolder.open(Folder.READ_ONLY);
-                Message[] hits = imapFolder.search(new jakarta.mail.search.SubjectTerm(search));
+                Message[] hits = imapFolder.search(searchTerm(search, from, to, read));
+                if (from != null || to != null) hits = withinRange(imapFolder, hits, search, from, to, read);
                 int total = hits.length;
                 int offset = 0;
                 if (nextLink != null && !nextLink.isBlank()) {
                     try { offset = Integer.parseInt(nextLink); } catch (NumberFormatException ignored) {}
                 }
                 // IMAP returns ascending sequence order; page from the newest end.
-                int to = total - offset;
-                if (to < 1) return new PagedResponse<>(List.of(), null, (long) total, null);
-                int from = Math.max(0, to - size);
-                Message[] page = Arrays.copyOfRange(hits, from, to);
+                int end = total - offset;
+                if (end < 1) return new PagedResponse<>(List.of(), null, (long) total, null);
+                int start = Math.max(0, end - size);
+                Message[] page = Arrays.copyOfRange(hits, start, end);
                 FetchProfile fp = new FetchProfile();
                 fp.add(FetchProfile.Item.ENVELOPE);
                 fp.add(FetchProfile.Item.FLAGS);
@@ -136,11 +146,13 @@ public class GmailEmailService {
         });
     }
 
-    public PagedResponse<EmailDto> listEmails(String mailboxConfigId, String folder, String nextLink, int size, String search) {
+    public PagedResponse<EmailDto> listEmails(String mailboxConfigId, String folder, String nextLink, int size, String search,
+                                              Instant from, Instant to, Boolean read) {
         MailboxConfig config = configService.findOrThrow(mailboxConfigId);
         try {
-            if (search != null && !search.isBlank()) {
-                return searchEmails(config, folder, search.trim(), nextLink, size);
+            boolean hasSearch = search != null && !search.isBlank();
+            if (hasSearch || from != null || to != null || read != null) {
+                return searchEmails(config, folder, hasSearch ? search.trim() : null, from, to, read, nextLink, size);
             }
             return withStore(config, store -> {
                 Folder imapFolder = store.getFolder(mapFolder(folder));
@@ -269,13 +281,61 @@ public class GmailEmailService {
 
     // ── Parsing ──────────────────────────────────────────────────────────────────
 
+    /** The date the app displays for a message. */
+    private static Date shownDate(Message msg) throws MessagingException {
+        return msg.getSentDate() != null ? msg.getSentDate() : msg.getReceivedDate();
+    }
+
+    /** IMAP date search is day-only and ignores timezones, so date bounds are widened or narrowed by this much. */
+    private static final Duration DATE_PAD = Duration.ofDays(2);
+
+    /**
+     * IMAP can't compare times, so check them here — but only for hits near either end of the range.
+     * Mails well inside it are identified by a narrower search, so a wide range doesn't fetch every envelope.
+     */
+    private static Message[] withinRange(Folder folder, Message[] hits, String search, Instant from, Instant to, Boolean read)
+            throws MessagingException {
+        Instant innerFrom = from == null ? null : from.plus(DATE_PAD.multipliedBy(2));
+        Instant innerTo = to == null ? null : to.minus(DATE_PAD.multipliedBy(2));
+        Set<Integer> inside = new HashSet<>();
+        if (innerFrom == null || innerTo == null || innerFrom.isBefore(innerTo)) {
+            // searchTerm() widens by DATE_PAD, leaving a net margin of DATE_PAD inside the real range.
+            for (Message msg : folder.search(searchTerm(search, innerFrom, innerTo, read))) inside.add(msg.getMessageNumber());
+        }
+        Message[] edges = Arrays.stream(hits).filter(m -> !inside.contains(m.getMessageNumber())).toArray(Message[]::new);
+        FetchProfile envelope = new FetchProfile();
+        envelope.add(FetchProfile.Item.ENVELOPE);
+        folder.fetch(edges, envelope);
+        List<Message> result = new ArrayList<>();
+        for (Message msg : hits) {
+            if (inside.contains(msg.getMessageNumber()) || isWithin(shownDate(msg), from, to)) result.add(msg);
+        }
+        return result.toArray(new Message[0]);
+    }
+
+    /** At least one argument must be non-null. Date bounds are widened by DATE_PAD. */
+    static SearchTerm searchTerm(String search, Instant from, Instant to, Boolean read) {
+        List<SearchTerm> terms = new ArrayList<>();
+        if (search != null) terms.add(new SubjectTerm(search));
+        if (from != null) terms.add(new SentDateTerm(ComparisonTerm.GE, Date.from(from.minus(DATE_PAD))));
+        if (to != null) terms.add(new SentDateTerm(ComparisonTerm.LE, Date.from(to.plus(DATE_PAD))));
+        if (read != null) terms.add(new FlagTerm(new Flags(Flags.Flag.SEEN), read));
+        return terms.size() == 1 ? terms.get(0) : new AndTerm(terms.toArray(new SearchTerm[0]));
+    }
+
+    static boolean isWithin(Date date, Instant from, Instant to) {
+        if (date == null) return false;
+        Instant at = date.toInstant();
+        return (from == null || !at.isBefore(from)) && (to == null || !at.isAfter(to));
+    }
+
     private EmailDto toListDto(Message msg, UIDFolder uidFolder) throws Exception {
         EmailDto dto = new EmailDto();
         dto.setId(String.valueOf(uidFolder.getUID(msg)));
         dto.setSubject(msg.getSubject() != null ? msg.getSubject() : "(no subject)");
         dto.setRead(msg.isSet(Flags.Flag.SEEN));
         dto.setSender(parseSender(msg));
-        Date sent = msg.getSentDate() != null ? msg.getSentDate() : msg.getReceivedDate();
+        Date sent = shownDate(msg);
         if (sent != null) dto.setReceivedDateTime(sent.toInstant().toString());
         // Do NOT call getContent() here — triggers individual FETCH BODY per message
         dto.setBodyPreview("");

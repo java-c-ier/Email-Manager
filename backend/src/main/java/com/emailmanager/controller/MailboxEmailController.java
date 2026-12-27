@@ -27,6 +27,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -76,6 +77,9 @@ public class MailboxEmailController {
         @RequestParam(required = false) String nextLink,
         @RequestParam(defaultValue = "20") int size,
         @RequestParam(required = false) String search,
+        @RequestParam(required = false) Instant from,
+        @RequestParam(required = false) Instant to,
+        @RequestParam(required = false) Boolean read,
         @AuthenticationPrincipal UserDetails principal
     ) {
         User user = userService.findUserByUsername(principal.getUsername());
@@ -87,8 +91,8 @@ public class MailboxEmailController {
         }
         try {
             PagedResponse<EmailDto> result = isGmail(mailboxConfigId)
-                ? gmailEmailService.listEmails(mailboxConfigId, folder, nextLink, size, search)
-                : azureEmailService.listEmails(mailboxConfigId, folder, nextLink, size, search);
+                ? gmailEmailService.listEmails(mailboxConfigId, folder, nextLink, size, search, from, to, read)
+                : azureEmailService.listEmails(mailboxConfigId, folder, nextLink, size, search, from, to, read);
             return ApiResponse.ok(result);
         } catch (Exception ex) {
             errorService.logAsync(mailboxConfigId, "LIST_EMAILS", "PROVIDER_ERROR", user.getUsername(), ex);
