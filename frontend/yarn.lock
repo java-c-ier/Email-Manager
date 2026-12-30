@@ -1677,7 +1677,7 @@ __metadata:
     eslint-plugin-react-hooks: "npm:^5.0.0"
     eslint-plugin-react-refresh: "npm:^0.4.9"
     lucide-react: "npm:^0.446.0"
-    postcss: "npm:^8.5.25"
+    postcss: "npm:^8.5.35"
     react: "npm:^18.3.1"
     react-dom: "npm:^18.3.1"
     react-router-dom: "npm:^7.18.8"
@@ -3470,7 +3470,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"postcss@npm:^8.4.47, postcss@npm:^8.5.25, postcss@npm:^8.5.35":
+"postcss@npm:^8.4.47, postcss@npm:^8.5.35":
   version: 8.5.35
   resolution: "postcss@npm:8.5.35"
   dependencies:
